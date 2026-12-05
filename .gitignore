@@ -1,0 +1,58 @@
+# secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+service-account*.json
+*-firebase-adminsdk-*.json
+
+# coding-agent artifacts (local only)
+.kiro/
+.claude/
+.cursor/
+.windsurf/
+.continue/
+.codex/
+.aider*
+AGENTS.md
+CLAUDE.md
+DESIGN.md
+agent-notes/
+scratch/
+stitch/
+
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output and caches
+.next/
+out/
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# test output
+playwright-report/
+test-results/
+blob-report/
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# local databases and dumps
+*.sqlite
+*.db
+*.dump
+pgdata/
+
+# editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

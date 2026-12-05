@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+/*
+ * LASTMILE design tokens.
+ * Semantic status colors are always paired with an icon and a text label in the UI,
+ * so risk is never communicated by color alone.
+ */
+@theme {
+  --color-forest-950: #041a19;
+  --color-forest-900: #092d2b;
+  --color-forest-800: #0f423f;
+  --color-forest-700: #175a56;
+  --color-forest-100: #d9ebe7;
+  --color-mint-500: #64e6b4;
+  --color-mint-400: #86edc5;
+  --color-mint-700: #1f9d74;
+  --color-ivory: #f7f8f2;
+  --color-surface: #ffffff;
+  --color-line: #dde1d6;
+  --color-slate-600: #475569;
+  --color-ink: #0f1f1e;
+
+  --color-critical: #b42318;
+  --color-critical-bg: #fdecea;
+  --color-warning: #8a5300;
+  --color-warning-bg: #fff3d6;
+  --color-healthy: #0b6b4a;
+  --color-healthy-bg: #dff5ea;
+  --color-info: #1d4f91;
+  --color-info-bg: #e3edfa;
+  --color-inactive: #5b6470;
+  --color-inactive-bg: #eceee8;
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Manrope Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+}
+
+html {
+  background: var(--color-ivory);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-forest-700);
+  outline-offset: 2px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
