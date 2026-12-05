@@ -1,0 +1,15 @@
+import { LayoutDashboard, type LucideIcon } from "lucide-react";
+
+export type NavItem = {
+  href: string;
+  /** Branded module name. */
+  module: string;
+  /** Plain description so users need not learn the branded term. */
+  label: string;
+  icon: LucideIcon;
+};
+
+/** Only routes that exist are listed. Add an entry when its page ships. */
+export const NAV_ITEMS: NavItem[] = [
+  { href: "/", module: "Pulse", label: "Network command center", icon: LayoutDashboard },
+];
