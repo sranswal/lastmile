@@ -15,6 +15,13 @@
       "when": 1796467434943,
       "tag": "0001_ledger_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796469255193,
+      "tag": "0002_network_data",
+      "breakpoints": true
     }
   ]
 }

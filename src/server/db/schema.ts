@@ -34,12 +34,17 @@ export const facility = pgTable(
     /** Product context. Exploration records are isolated from operational records. */
     workspace: text("workspace").notNull().default("operational"),
     isSimulated: boolean("is_simulated").notNull().default(false),
+    /** Schematic map position (0-100 grid). Not geographic coordinates. */
+    xCoord: numeric("x_coord", { precision: 6, scale: 2 }),
+    yCoord: numeric("y_coord", { precision: 6, scale: 2 }),
+    /** When the facility last reported its inventory. Drives data freshness indicators. */
+    inventoryUpdatedAt: timestamp("inventory_updated_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     check(
       "facility_type_valid",
-      sql`${t.type} in ('tertiary_hospital','district_hospital','community_health_centre','primary_health_centre','regional_warehouse')`,
+      sql`${t.type} in ('tertiary_hospital','district_hospital','sub_district_hospital','community_health_centre','primary_health_centre','regional_warehouse')`,
     ),
     check("facility_workspace_valid", sql`${t.workspace} in ('operational','exploration')`),
   ],
@@ -51,6 +56,8 @@ export const medicine = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     code: text("code").notNull().unique(),
     name: text("name").notNull(),
+    /** Active substance. Medicines sharing a substance but differing in form or strength are not interchangeable. */
+    substance: text("substance").notNull(),
     strength: text("strength").notNull(),
     form: text("form").notNull(),
     /** Base unit for all quantities of this medicine, e.g. "tablet", "vial". */
@@ -129,7 +136,7 @@ export const inventoryMovement = pgTable(
     index("inventory_movement_batch").on(t.batchId, t.id),
     check(
       "inventory_movement_kind_valid",
-      sql`${t.kind} in ('receipt','dispatch','adjustment','write_off')`,
+      sql`${t.kind} in ('receipt','dispatch','adjustment','write_off','consumption')`,
     ),
     check("inventory_movement_nonzero", sql`${t.quantityDelta} <> 0`),
   ],
@@ -170,6 +177,118 @@ export const reservation = pgTable(
     check(
       "reservation_status_valid",
       sql`${t.status} in ('active','consumed','released','closed')`,
+    ),
+  ],
+);
+
+/**
+ * Daily dispensed quantity per facility and medicine.
+ *  - 'observed': the facility had stock throughout, so the quantity reflects demand (zero is real zero).
+ *  - 'censored': the facility ran out that day, so the quantity is only a lower bound on demand.
+ * A day with no row is "missing", which is neither zero demand nor censored.
+ */
+export const consumptionRecord = pgTable(
+  "consumption_record",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    facilityId: uuid("facility_id")
+      .notNull()
+      .references(() => facility.id),
+    medicineId: uuid("medicine_id")
+      .notNull()
+      .references(() => medicine.id),
+    day: date("day", { mode: "string" }).notNull(),
+    quantity: integer("quantity").notNull(),
+    status: text("status").notNull().default("observed"),
+  },
+  (t) => [
+    unique("consumption_record_day").on(t.facilityId, t.medicineId, t.day),
+    check("consumption_quantity_nonneg", sql`${t.quantity} >= 0`),
+    check("consumption_status_valid", sql`${t.status} in ('observed','censored')`),
+  ],
+);
+
+export const supplier = pgTable("supplier", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  isSimulated: boolean("is_simulated").notNull().default(false),
+});
+
+/** What a supplier can provide, with its typical lead time and price. */
+export const supplierItem = pgTable(
+  "supplier_item",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => supplier.id),
+    medicineId: uuid("medicine_id")
+      .notNull()
+      .references(() => medicine.id),
+    leadTimeDays: integer("lead_time_days").notNull(),
+    unitCost: numeric("unit_cost", { precision: 12, scale: 4 }).notNull(),
+  },
+  (t) => [
+    unique("supplier_item_pair").on(t.supplierId, t.medicineId),
+    check("supplier_item_lead_positive", sql`${t.leadTimeDays} > 0`),
+  ],
+);
+
+/** Directed transport link between two facilities. Times and costs are simulated estimates. */
+export const route = pgTable(
+  "route",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    fromFacilityId: uuid("from_facility_id")
+      .notNull()
+      .references(() => facility.id),
+    toFacilityId: uuid("to_facility_id")
+      .notNull()
+      .references(() => facility.id),
+    travelHours: numeric("travel_hours", { precision: 6, scale: 2 }).notNull(),
+    transportCost: numeric("transport_cost", { precision: 10, scale: 2 }).notNull(),
+    coldChainCapable: boolean("cold_chain_capable").notNull().default(false),
+    available: boolean("available").notNull().default(true),
+    disruptionNote: text("disruption_note"),
+  },
+  (t) => [
+    unique("route_pair").on(t.fromFacilityId, t.toFacilityId),
+    check("route_distinct_ends", sql`${t.fromFacilityId} <> ${t.toFacilityId}`),
+    check("route_travel_positive", sql`${t.travelHours} > 0`),
+  ],
+);
+
+/**
+ * Procurement orders. Only 'confirmed' orders count as incoming supply in forecasts.
+ * 'delayed' orders have no reliable arrival date and are excluded until re-confirmed.
+ */
+export const purchaseOrder = pgTable(
+  "purchase_order",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    poNumber: text("po_number").notNull().unique(),
+    facilityId: uuid("facility_id")
+      .notNull()
+      .references(() => facility.id),
+    medicineId: uuid("medicine_id")
+      .notNull()
+      .references(() => medicine.id),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => supplier.id),
+    quantity: integer("quantity").notNull(),
+    unitCost: numeric("unit_cost", { precision: 12, scale: 4 }).notNull(),
+    orderedOn: date("ordered_on", { mode: "string" }).notNull(),
+    expectedOn: date("expected_on", { mode: "string" }).notNull(),
+    status: text("status").notNull().default("confirmed"),
+  },
+  (t) => [
+    index("purchase_order_pair").on(t.facilityId, t.medicineId),
+    check("purchase_order_quantity_positive", sql`${t.quantity} > 0`),
+    check(
+      "purchase_order_status_valid",
+      sql`${t.status} in ('confirmed','delayed','received','cancelled')`,
     ),
   ],
 );
