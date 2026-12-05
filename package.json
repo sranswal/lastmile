@@ -2,6 +2,7 @@
   "name": "lastmile",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "LASTMILE: Predictive Medicine Security Network",
   "engines": {
     "node": ">=22"
@@ -16,6 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "db:up": "docker compose up -d --wait",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts"
