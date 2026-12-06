@@ -233,9 +233,15 @@ function generatePair(
     noConsume: false,
   });
 
+  // Scenarios with an explicit cover target tune the monthly receipt (day -30) so stock can sit well
+  // below the routine level; other pairs tune a receipt a few days before their last record.
+  const explicitTarget = profile.targetCoverDays !== undefined;
+  const tuneOff = explicitTarget ? Math.min(lastOff - 4, -30) : lastOff - 4;
+
   const receipts: Receipt[] = [mk(firstOff, Math.round((profile.initialCoverDays ?? 40) * base))];
   for (const off of [-90, -60, -30]) {
     if (off <= firstOff + 10) continue;
+    if (explicitTarget && off === tuneOff) continue;
     const override = profile.receiptOverrides?.[off];
     if (override === null) continue;
     receipts.push(mk(override ?? off, Math.round(30 * base * 1.12)));
@@ -251,7 +257,6 @@ function generatePair(
   }
 
   // Latest receipt is sized so that stock at the anchor matches the scenario's target cover.
-  const tuneOff = lastOff - 4;
   const missing = profile.missing ?? [];
   const before = simulate({
     anchor,

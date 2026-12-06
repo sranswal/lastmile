@@ -1,0 +1,214 @@
+import type { Pool } from "pg";
+import {
+  assessStockout,
+  type Assessment,
+  type BatchRecord,
+  type OrderRecord,
+} from "../../domain/assess";
+import type { Observation } from "../../domain/demand";
+import { DEFAULT_POLICY, type Policy, type Tier } from "../../domain/policy";
+import { addDays, todayUtc } from "../../lib/dates";
+
+export interface FacilityInfo {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+  x: number | null;
+  y: number | null;
+  inventoryUpdatedAt: Date | null;
+}
+
+export interface MedicineInfo {
+  id: string;
+  code: string;
+  name: string;
+  substance: string;
+  strength: string;
+  form: string;
+  unit: string;
+  tier: Tier;
+  storage: "ambient" | "cold_chain";
+}
+
+export interface PairAssessment {
+  facility: FacilityInfo;
+  medicine: MedicineInfo;
+  assessment: Assessment;
+}
+
+export interface NetworkSnapshot {
+  workspace: string;
+  asOf: string;
+  generatedAt: Date;
+  policyVersion: string;
+  facilities: FacilityInfo[];
+  medicines: MedicineInfo[];
+  pairs: PairAssessment[];
+}
+
+/**
+ * Computes a fresh assessment for every facility-medicine pair in a workspace.
+ * Pure read: it never writes. Results are derived on demand from current records.
+ */
+export async function loadNetworkSnapshot(
+  pool: Pool,
+  options: { workspace: string; now?: Date; policy?: Policy },
+): Promise<NetworkSnapshot> {
+  const now = options.now ?? new Date();
+  const policy = options.policy ?? DEFAULT_POLICY;
+  const asOf = todayUtc(now);
+  const since = addDays(asOf, -policy.historyWindowDays);
+
+  const facilityRows = await pool.query<{
+    id: string;
+    code: string;
+    name: string;
+    type: string;
+    x_coord: string | null;
+    y_coord: string | null;
+    inventory_updated_at: Date | null;
+  }>(
+    "SELECT id, code, name, type, x_coord, y_coord, inventory_updated_at FROM facility WHERE workspace = $1 ORDER BY code",
+    [options.workspace],
+  );
+  const facilities: FacilityInfo[] = facilityRows.rows.map((f) => ({
+    id: f.id,
+    code: f.code,
+    name: f.name,
+    type: f.type,
+    x: f.x_coord === null ? null : Number(f.x_coord),
+    y: f.y_coord === null ? null : Number(f.y_coord),
+    inventoryUpdatedAt: f.inventory_updated_at,
+  }));
+  const facilityIds = facilities.map((f) => f.id);
+
+  const medicineRows = await pool.query<{
+    id: string;
+    code: string;
+    name: string;
+    substance: string;
+    strength: string;
+    form: string;
+    unit: string;
+    criticality_tier: number;
+    storage_class: "ambient" | "cold_chain";
+  }>(
+    "SELECT id, code, name, substance, strength, form, unit, criticality_tier, storage_class FROM medicine ORDER BY code",
+  );
+  const medicines: MedicineInfo[] = medicineRows.rows.map((m) => ({
+    id: m.id,
+    code: m.code,
+    name: m.name,
+    substance: m.substance,
+    strength: m.strength,
+    form: m.form,
+    unit: m.unit,
+    tier: m.criticality_tier as Tier,
+    storage: m.storage_class,
+  }));
+
+  const batchRows = await pool.query<{
+    id: number;
+    facility_id: string;
+    medicine_id: string;
+    expiry_date: string;
+    status: BatchRecord["status"];
+    on_hand: number;
+    reserved: number;
+    quarantined: number;
+  }>(
+    `SELECT id, facility_id, medicine_id, expiry_date, status, on_hand, reserved, quarantined
+       FROM inventory_batch WHERE facility_id = ANY($1::uuid[])`,
+    [facilityIds],
+  );
+  const consumptionRows = await pool.query<{
+    facility_id: string;
+    medicine_id: string;
+    day: string;
+    quantity: number;
+    status: "observed" | "censored";
+  }>(
+    `SELECT facility_id, medicine_id, day, quantity, status FROM consumption_record
+      WHERE facility_id = ANY($1::uuid[]) AND day >= $2::date`,
+    [facilityIds, since],
+  );
+  const orderRows = await pool.query<{
+    id: number;
+    facility_id: string;
+    medicine_id: string;
+    quantity: number;
+    expected_on: string;
+    status: OrderRecord["status"];
+  }>(
+    `SELECT id, facility_id, medicine_id, quantity, expected_on, status FROM purchase_order
+      WHERE facility_id = ANY($1::uuid[]) AND status IN ('confirmed','delayed')`,
+    [facilityIds],
+  );
+  const leadRows = await pool.query<{ medicine_id: string; lead: number }>(
+    "SELECT medicine_id, min(lead_time_days)::int AS lead FROM supplier_item GROUP BY medicine_id",
+  );
+  const leadByMedicine = new Map(leadRows.rows.map((r) => [r.medicine_id, r.lead]));
+
+  const key = (f: string, m: string) => `${f}|${m}`;
+  const batches = new Map<string, BatchRecord[]>();
+  for (const b of batchRows.rows) {
+    const k = key(b.facility_id, b.medicine_id);
+    (batches.get(k) ?? batches.set(k, []).get(k)!).push({
+      id: b.id,
+      expiryDate: b.expiry_date,
+      status: b.status,
+      onHand: b.on_hand,
+      reserved: b.reserved,
+      quarantined: b.quarantined,
+    });
+  }
+  const observations = new Map<string, Observation[]>();
+  for (const c of consumptionRows.rows) {
+    const k = key(c.facility_id, c.medicine_id);
+    (observations.get(k) ?? observations.set(k, []).get(k)!).push({
+      day: c.day,
+      quantity: c.quantity,
+      status: c.status,
+    });
+  }
+  const orders = new Map<string, OrderRecord[]>();
+  for (const o of orderRows.rows) {
+    const k = key(o.facility_id, o.medicine_id);
+    (orders.get(k) ?? orders.set(k, []).get(k)!).push({
+      id: o.id,
+      quantity: o.quantity,
+      expectedOn: o.expected_on,
+      status: o.status,
+    });
+  }
+
+  const pairs: PairAssessment[] = [];
+  for (const facility of facilities) {
+    for (const medicine of medicines) {
+      const k = key(facility.id, medicine.id);
+      if (!batches.has(k) && !observations.has(k)) continue;
+      const assessment = assessStockout({
+        asOf,
+        now,
+        tier: medicine.tier,
+        observations: observations.get(k) ?? [],
+        batches: batches.get(k) ?? [],
+        orders: orders.get(k) ?? [],
+        leadTimeDays: leadByMedicine.get(medicine.id) ?? null,
+        inventoryUpdatedAt: facility.inventoryUpdatedAt,
+        policy,
+      });
+      pairs.push({ facility, medicine, assessment });
+    }
+  }
+  return {
+    workspace: options.workspace,
+    asOf,
+    generatedAt: now,
+    policyVersion: policy.version,
+    facilities,
+    medicines,
+    pairs,
+  };
+}

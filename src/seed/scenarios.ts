@@ -44,13 +44,13 @@ export const PAIR_PROFILES: Record<string, PairProfile> = {
   // Riverbend CHC: oxytocin demand is rising and the only open order arrives after projected depletion.
   "SIM-CHC1:OXY": {
     surge: { startOff: -18, multiplier: 1.9 },
-    targetCoverDays: 8,
+    targetCoverDays: 5,
     po: { qty: 60, expectedOff: 17, status: "confirmed" },
   },
   // Lakeside CHC competes for the same oxytocin donors.
   "SIM-CHC3:OXY": {
     surge: { startOff: -14, multiplier: 1.6 },
-    targetCoverDays: 9,
+    targetCoverDays: 7,
     po: null,
   },
   // Oxytocin holders with limited headroom beyond their own needs.
