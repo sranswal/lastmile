@@ -53,6 +53,8 @@ export interface Policy {
   accessUpliftMax: number;
   /** Recipients with at most this many feasible supply routes get an accessibility uplift. */
   limitedSourceCount: number;
+  /** Order cycle used for target stock coverage: orders aim to cover lead time plus this many days. */
+  reviewPeriodDays: number;
   /** Transit time above which a recipient's supply route counts as hard to reach. */
   slowRouteHours: number;
 }
@@ -85,4 +87,5 @@ export const DEFAULT_POLICY: Policy = {
   accessUpliftMax: 0.5,
   limitedSourceCount: 1,
   slowRouteHours: 6,
+  reviewPeriodDays: 30,
 };

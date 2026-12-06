@@ -66,7 +66,7 @@ test.describe("Lifeline redistribution", () => {
     await expect(page.getByRole("heading", { name: "Recommended action" })).toBeVisible();
     await page.goto("/");
     await expect(page.getByText("Transfers proposed")).toBeVisible();
-    await expect(page.getByText("Still exposed after transfers")).toBeVisible();
+    await expect(page.getByText("Urgent procurement")).toBeVisible();
   });
 
   test("has no detectable accessibility violations", async ({ page }) => {

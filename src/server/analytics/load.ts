@@ -4,6 +4,7 @@ import { getPool } from "../db/pool";
 import { currentWorkspace } from "../workspace";
 import { loadNetworkSnapshot } from "./network";
 import { planFromSnapshot } from "./plan";
+import { procurementFromSnapshot } from "./procurement";
 
 /** One snapshot per request, shared by every component that renders it. Requires a signed-in member. */
 export const getSnapshot = cache(async () =>
@@ -12,3 +13,8 @@ export const getSnapshot = cache(async () =>
 
 /** Redistribution recommendations for the same snapshot. Nothing here is reserved or counted as supply. */
 export const getPlan = cache(async () => planFromSnapshot(await getSnapshot()));
+
+/** Procurement recommendations after proposed redistribution. Proposals and requests are never counted as supply. */
+export const getProcurement = cache(async () =>
+  procurementFromSnapshot(await getSnapshot(), await getPlan()),
+);

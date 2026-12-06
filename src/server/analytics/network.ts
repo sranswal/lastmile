@@ -7,6 +7,7 @@ import {
 } from "../../domain/assess";
 import type { Observation } from "../../domain/demand";
 import { DEFAULT_POLICY, type Policy, type Tier } from "../../domain/policy";
+import type { SupplierOption } from "../../domain/procurement";
 import type { RouteRecord } from "../../domain/redistribution";
 import { addDays, todayUtc } from "../../lib/dates";
 
@@ -49,6 +50,10 @@ export interface NetworkSnapshot {
   /** Batch records keyed by acilityId|medicineId. Server-side only. */
   batches: Map<string, BatchRecord[]>;
   routes: RouteRecord[];
+  /** Supplier options by medicine id. */
+  suppliers: Map<string, SupplierOption[]>;
+  /** Units on purchase orders awaiting confirmation, keyed by `facilityId|medicineId`. Not supply. */
+  requestedUnits: Map<string, number>;
 }
 
 /**
@@ -169,10 +174,42 @@ export async function loadNetworkSnapshot(
     expected_on: string;
     status: OrderRecord["status"];
   }>(
-    `SELECT id, facility_id, medicine_id, quantity, expected_on, status FROM purchase_order
-      WHERE facility_id = ANY($1::uuid[]) AND status IN ('confirmed','delayed')`,
+    // Only the undelivered remainder of an order is incoming supply.
+    `SELECT id, facility_id, medicine_id, (quantity - received_quantity) AS quantity, expected_on, status FROM purchase_order
+      WHERE facility_id = ANY($1::uuid[]) AND status IN ('confirmed','delayed') AND quantity > received_quantity`,
     [facilityIds],
   );
+  const requestedRows = await pool.query<{
+    facility_id: string;
+    medicine_id: string;
+    units: number;
+  }>(
+    `SELECT facility_id, medicine_id, sum(quantity)::int AS units FROM purchase_order
+      WHERE facility_id = ANY($1::uuid[]) AND status = 'requested' GROUP BY facility_id, medicine_id`,
+    [facilityIds],
+  );
+  const requestedUnits = new Map(
+    requestedRows.rows.map((r) => [`${r.facility_id}|${r.medicine_id}`, r.units]),
+  );
+  const supplierRows = await pool.query<{
+    medicine_id: string;
+    supplier_id: string;
+    name: string;
+    lead_time_days: number;
+    unit_cost: number;
+  }>(
+    `SELECT si.medicine_id, s.id AS supplier_id, s.name, si.lead_time_days, si.unit_cost::float8 AS unit_cost
+       FROM supplier_item si JOIN supplier s ON s.id = si.supplier_id ORDER BY s.name`,
+  );
+  const suppliers = new Map<string, SupplierOption[]>();
+  for (const s of supplierRows.rows) {
+    (suppliers.get(s.medicine_id) ?? suppliers.set(s.medicine_id, []).get(s.medicine_id)!).push({
+      supplierId: s.supplier_id,
+      supplierName: s.name,
+      leadTimeDays: s.lead_time_days,
+      unitCost: s.unit_cost,
+    });
+  }
   const leadRows = await pool.query<{ medicine_id: string; lead: number }>(
     "SELECT medicine_id, min(lead_time_days)::int AS lead FROM supplier_item GROUP BY medicine_id",
   );
@@ -274,5 +311,7 @@ export async function loadNetworkSnapshot(
     pairs,
     batches,
     routes,
+    suppliers,
+    requestedUnits,
   };
 }

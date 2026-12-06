@@ -281,14 +281,31 @@ export const purchaseOrder = pgTable(
     unitCost: numeric("unit_cost", { precision: 12, scale: 4 }).notNull(),
     orderedOn: date("ordered_on", { mode: "string" }).notNull(),
     expectedOn: date("expected_on", { mode: "string" }).notNull(),
+    /**
+     * requested: raised in LASTMILE, awaiting confirmation by a second person (not counted as supply)
+     * confirmed: placed with the supplier; counted as supply from its expected date
+     * delayed:   no reliable arrival date (not counted)
+     * received / cancelled: closed
+     */
     status: text("status").notNull().default("confirmed"),
+    requestedBy: uuid("requested_by").references(() => appUser.id),
+    confirmedBy: uuid("confirmed_by").references(() => appUser.id),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    receivedQuantity: integer("received_quantity").notNull().default(0),
+    /** Recommendation evidence captured when the order was requested from LASTMILE. */
+    recommendation: jsonb("recommendation"),
+    note: text("note"),
   },
   (t) => [
     index("purchase_order_pair").on(t.facilityId, t.medicineId),
     check("purchase_order_quantity_positive", sql`${t.quantity} > 0`),
     check(
       "purchase_order_status_valid",
-      sql`${t.status} in ('confirmed','delayed','received','cancelled')`,
+      sql`${t.status} in ('requested','confirmed','delayed','received','cancelled')`,
+    ),
+    check(
+      "purchase_order_received_within_quantity",
+      sql`${t.receivedQuantity} >= 0 and ${t.receivedQuantity} <= ${t.quantity}`,
     ),
   ],
 );

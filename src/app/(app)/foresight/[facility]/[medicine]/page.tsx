@@ -12,7 +12,8 @@ import { addDays } from "@/lib/dates";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDays, fmtDec, fmtInt } from "@/lib/format";
 import { getPool } from "@/server/db/pool";
 import { loadPairDetail } from "@/server/analytics/detail";
-import { getPlan, getSnapshot } from "@/server/analytics/load";
+import { getPlan, getProcurement, getSnapshot } from "@/server/analytics/load";
+import { RecommendationCard } from "@/components/source/recommendation-row";
 import { listTransfers } from "@/server/transfers/queries";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,9 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
   const plan = await getPlan();
   const recPlan = plan.recipients.find(
     (r) => r.recipient.id === pair.facility.id && r.medicine.id === pair.medicine.id,
+  );
+  const procurementItem = (await getProcurement()).find(
+    (i) => i.pair.facility.id === pair.facility.id && i.pair.medicine.id === pair.medicine.id,
   );
   const unit = pair.medicine.unit;
   const horizon = DEFAULT_POLICY.horizonDays;
@@ -112,6 +116,20 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           </p>
         </section>
       )}
+
+      {procurementItem ? (
+        <section aria-labelledby="procure" className="mb-6">
+          <h2 id="procure" className="mb-2 font-display text-base font-semibold text-forest-900">
+            Procurement
+          </h2>
+          <RecommendationCard item={procurementItem} canRequest={false} />
+          <p className="mt-1 text-xs text-slate-600">
+            <Link className="underline" href="/source">
+              Request orders in Source
+            </Link>
+          </p>
+        </section>
+      ) : null}
 
       {recPlan ? (
         <section aria-labelledby="action" className="mb-6">

@@ -5,7 +5,7 @@ import { DeadlineBadge, RiskBadge } from "@/components/ui/risk-badges";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DEFAULT_POLICY } from "@/domain/policy";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDec, fmtInt } from "@/lib/format";
-import { getPlan, getSnapshot } from "@/server/analytics/load";
+import { getPlan, getProcurement, getSnapshot } from "@/server/analytics/load";
 import { summarizeNetwork } from "@/server/analytics/summary";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +21,9 @@ export default async function PulsePage() {
     (n, r) => n + r.proposals.reduce((m, p) => m + p.quantity, 0),
     0,
   );
-  const needsProcurement = plan.recipients.filter(
-    (r) => r.residual.needUnits > 0 || r.residual.pessimistic.stockoutDay !== null,
-  ).length;
+  const procurement = await getProcurement();
+  const urgentOrders = procurement.filter((i) => i.recommendation.urgency !== "planned");
+  const emergencies = procurement.filter((i) => i.recommendation.urgency === "emergency").length;
   const horizon = DEFAULT_POLICY.horizonDays;
 
   if (summary.pairsAssessed === 0) {
@@ -116,9 +116,9 @@ export default async function PulsePage() {
           hint={`${fmtInt(unitsProposed)} units across ${plan.recipients.length} shortages. Awaiting human approval; heuristic, not proven optimal`}
         />
         <MetricCard
-          label="Still exposed after transfers"
-          value={needsProcurement}
-          hint="Shortages with unsourced need or a remaining pessimistic stockout"
+          label="Urgent procurement"
+          value={urgentOrders.length}
+          hint={`${emergencies} need an emergency supply route; residual after proposed transfers`}
         />
         <MetricCard
           label="Expiry exposure"

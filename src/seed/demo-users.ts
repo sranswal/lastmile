@@ -13,6 +13,8 @@ export const DEMO_PASSWORD = "lastmile-demo";
 export interface DemoUser {
   email: string;
   name: string;
+  /** Facility code, null for network-wide, or "*" for every facility in the workspace. */
+  /** Facility code, null for network-wide, or "*" for every facility in the workspace. */
   grants: { role: Role; facility: string | null }[];
 }
 
@@ -60,7 +62,12 @@ export const DEMO_USERS: DemoUser[] = [
   {
     email: "procurement@lastmile.demo",
     name: "District Procurement",
-    grants: [{ role: "procurement_officer", facility: "SIM-HUB" }],
+    grants: [{ role: "procurement_officer", facility: "*" }],
+  },
+  {
+    email: "procurement.lead@lastmile.demo",
+    name: "Procurement Lead",
+    grants: [{ role: "procurement_officer", facility: "*" }],
   },
 ];
 
@@ -95,7 +102,11 @@ export async function seedDemoUsers(auth: Auth, pool: Pool): Promise<number> {
        ON CONFLICT (firebase_uid) DO UPDATE SET email = EXCLUDED.email RETURNING id`,
       [uid, u.email, u.name],
     );
-    for (const g of u.grants) {
+    // "*" expands to one facility-scoped grant per facility; roles other than network administrator stay facility-bound.
+    const expanded = u.grants.flatMap((g) =>
+      g.facility === "*" ? [...byCode.keys()].map((code) => ({ ...g, facility: code })) : [g],
+    );
+    for (const g of expanded) {
       const facilityId = g.facility === null ? null : byCode.get(g.facility);
       if (facilityId === undefined)
         throw new Error(`Facility ${g.facility} is missing; load the simulated network first`);

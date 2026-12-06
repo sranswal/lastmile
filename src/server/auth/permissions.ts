@@ -24,6 +24,7 @@ export const ACTIONS = [
   "transfer.reconcile",
   "inventory.adjust",
   "procurement.manage",
+  "order.receive",
   "users.invite",
   "policy.edit",
 ] as const;
@@ -44,6 +45,7 @@ const ROLE_ACTIONS: Record<Role, readonly Action[]> = {
     "transfer.dispatch",
     "transfer.receive",
     "inventory.adjust",
+    "order.receive",
   ],
   procurement_officer: ["view", "procurement.manage"],
   transfer_approver: ["view", "transfer.approve", "transfer.cancel"],
