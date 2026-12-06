@@ -178,6 +178,37 @@ export async function loadNetworkSnapshot(
   );
   const leadByMedicine = new Map(leadRows.rows.map((r) => [r.medicine_id, r.lead]));
 
+  // Approved transfers count as incoming supply for the recipient: everything still reserved,
+  // plus dispatched units not yet received or declared lost. Proposals do not exist as rows.
+  const transferRows = await pool.query<{
+    id: string;
+    recipient_facility_id: string;
+    medicine_id: string;
+    outstanding: number;
+    expected_on: string;
+  }>(
+    `SELECT o.id, o.recipient_facility_id, o.medicine_id,
+            sum(CASE WHEN o.status = 'reserved' THEN l.quantity
+                     ELSE l.dispatched_quantity - l.received_quantity - l.lost_quantity END)::int AS outstanding,
+            (o.expected_arrival AT TIME ZONE 'UTC')::date::text AS expected_on
+       FROM transfer_order o JOIN transfer_line l ON l.transfer_id = o.id
+      WHERE o.workspace = $1 AND o.status IN ('reserved','dispatched','in_transit')
+      GROUP BY o.id`,
+    [options.workspace],
+  );
+  const incomingTransfers = new Map<
+    string,
+    { id: string; quantity: number; expectedOn: string }[]
+  >();
+  for (const r of transferRows.rows) {
+    const k = `${r.recipient_facility_id}|${r.medicine_id}`;
+    (incomingTransfers.get(k) ?? incomingTransfers.set(k, []).get(k)!).push({
+      id: r.id,
+      quantity: r.outstanding,
+      expectedOn: r.expected_on,
+    });
+  }
+
   const key = (f: string, m: string) => `${f}|${m}`;
   const batches = new Map<string, BatchRecord[]>();
   for (const b of batchRows.rows) {
@@ -225,6 +256,7 @@ export async function loadNetworkSnapshot(
         observations: observations.get(k) ?? [],
         batches: batches.get(k) ?? [],
         orders: orders.get(k) ?? [],
+        incomingTransfers: incomingTransfers.get(k) ?? [],
         leadTimeDays: leadByMedicine.get(medicine.id) ?? null,
         inventoryUpdatedAt: facility.inventoryUpdatedAt,
         policy,

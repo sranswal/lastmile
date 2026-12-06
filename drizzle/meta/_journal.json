@@ -22,6 +22,20 @@
       "when": 1796469255193,
       "tag": "0002_network_data",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796544378741,
+      "tag": "0003_identity_and_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796544379796,
+      "tag": "0004_audit_append_only",
+      "breakpoints": true
     }
   ]
 }

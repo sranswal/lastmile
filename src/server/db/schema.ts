@@ -301,3 +301,202 @@ export const idempotencyRecord = pgTable("idempotency_record", {
   result: jsonb("result"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/*
+ * Identity and authorization. Firebase Authentication proves who someone is; these tables decide
+ * what they may do. A signed-in account has no access until a membership exists.
+ */
+
+export const appUser = pgTable(
+  "app_user",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    firebaseUid: text("firebase_uid").notNull().unique(),
+    /** Lower-cased and verified by Firebase before it is stored. */
+    email: text("email").notNull(),
+    displayName: text("display_name"),
+    status: text("status").notNull().default("active"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }),
+  },
+  (t) => [check("app_user_status_valid", sql`${t.status} in ('active','disabled')`)],
+);
+
+/** A role held in a workspace, either network-wide (facility_id null) or for one facility. */
+export const membership = pgTable(
+  "membership",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUser.id),
+    workspace: text("workspace").notNull(),
+    role: text("role").notNull(),
+    facilityId: uuid("facility_id").references(() => facility.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("membership_user").on(t.userId),
+    // One identical grant per user. NULLS NOT DISTINCT makes the network-wide (null facility) grant unique too.
+    unique("membership_grant").on(t.userId, t.workspace, t.role, t.facilityId).nullsNotDistinct(),
+    check(
+      "membership_role_valid",
+      sql`${t.role} in ('network_administrator','facility_administrator','inventory_operator','procurement_officer','transfer_approver','read_only_analyst')`,
+    ),
+    check("membership_workspace_valid", sql`${t.workspace} in ('operational','exploration')`),
+    // Only network administrators are network-wide; every other role is bound to a facility.
+    check(
+      "membership_scope_consistent",
+      sql`(${t.role} = 'network_administrator') = (${t.facilityId} is null)`,
+    ),
+  ],
+);
+
+export const invitation = pgTable(
+  "invitation",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    workspace: text("workspace").notNull(),
+    role: text("role").notNull(),
+    facilityId: uuid("facility_id").references(() => facility.id),
+    /** SHA-256 of the one-time token. The token itself is never stored. */
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").references(() => appUser.id),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by").references(() => appUser.id),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "invitation_role_valid",
+      sql`${t.role} in ('network_administrator','facility_administrator','inventory_operator','procurement_officer','transfer_approver','read_only_analyst')`,
+    ),
+    check(
+      "invitation_scope_consistent",
+      sql`(${t.role} = 'network_administrator') = (${t.facilityId} is null)`,
+    ),
+  ],
+);
+
+/** Append-only record of consequential actions. */
+export const auditEvent = pgTable(
+  "audit_event",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    actorUserId: uuid("actor_user_id").references(() => appUser.id),
+    /** Human-readable actor, kept even if the account is later removed. */
+    actorLabel: text("actor_label").notNull(),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    workspace: text("workspace"),
+    detail: jsonb("detail"),
+  },
+  (t) => [
+    index("audit_event_entity").on(t.entityType, t.entityId, t.id),
+    index("audit_event_at").on(t.at),
+  ],
+);
+
+/*
+ * Transfers. Status path:
+ *   pending_approval -> reserved -> dispatched -> in_transit -> delivered -> reconciled
+ * with rejected (from pending_approval) and cancelled (from pending_approval or reserved) as exits.
+ * Approval and reservation are one atomic step: there is no state in which a transfer is approved
+ * but its stock is not reserved, so 'reserved' is the approved state. The audit trail records both
+ * events.
+ */
+export const transferOrder = pgTable(
+  "transfer_order",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
+    workspace: text("workspace").notNull(),
+    medicineId: uuid("medicine_id")
+      .notNull()
+      .references(() => medicine.id),
+    donorFacilityId: uuid("donor_facility_id")
+      .notNull()
+      .references(() => facility.id),
+    recipientFacilityId: uuid("recipient_facility_id")
+      .notNull()
+      .references(() => facility.id),
+    status: text("status").notNull().default("pending_approval"),
+    quantity: integer("quantity").notNull(),
+    transitHours: numeric("transit_hours", { precision: 6, scale: 2 }).notNull(),
+    transportCost: numeric("transport_cost", { precision: 10, scale: 2 }).notNull(),
+    expectedArrival: timestamp("expected_arrival", { withTimezone: true }).notNull(),
+    outcome: text("outcome").notNull(),
+    /** The validated proposal exactly as it was presented, kept as evidence. */
+    proposal: jsonb("proposal").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    proposedBy: uuid("proposed_by")
+      .notNull()
+      .references(() => appUser.id),
+    decidedBy: uuid("decided_by").references(() => appUser.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("transfer_order_status").on(t.workspace, t.status),
+    index("transfer_order_recipient").on(t.recipientFacilityId, t.medicineId),
+    check(
+      "transfer_order_status_valid",
+      sql`${t.status} in ('pending_approval','reserved','dispatched','in_transit','delivered','reconciled','rejected','cancelled')`,
+    ),
+    check("transfer_order_quantity_positive", sql`${t.quantity} > 0`),
+    check(
+      "transfer_order_distinct_facilities",
+      sql`${t.donorFacilityId} <> ${t.recipientFacilityId}`,
+    ),
+  ],
+);
+
+export const transferLine = pgTable(
+  "transfer_line",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    transferId: uuid("transfer_id")
+      .notNull()
+      .references(() => transferOrder.id),
+    donorBatchId: bigint("donor_batch_id", { mode: "number" })
+      .notNull()
+      .references(() => inventoryBatch.id),
+    batchNumber: text("batch_number").notNull(),
+    expiryDate: date("expiry_date", { mode: "string" }).notNull(),
+    unitCost: numeric("unit_cost", { precision: 12, scale: 4 }),
+    /** Units planned and reserved. */
+    quantity: integer("quantity").notNull(),
+    reservationId: bigint("reservation_id", { mode: "number" }).references(() => reservation.id),
+    /** Units that left the donor. */
+    dispatchedQuantity: integer("dispatched_quantity").notNull().default(0),
+    /** Units counted into the recipient's stock. */
+    receivedQuantity: integer("received_quantity").notNull().default(0),
+    /** Dispatched units declared lost or damaged in transit. */
+    lostQuantity: integer("lost_quantity").notNull().default(0),
+    recipientBatchId: bigint("recipient_batch_id", { mode: "number" }).references(
+      () => inventoryBatch.id,
+    ),
+  },
+  (t) => [
+    index("transfer_line_transfer").on(t.transferId),
+    check("transfer_line_quantity_positive", sql`${t.quantity} > 0`),
+    check(
+      "transfer_line_counts_nonneg",
+      sql`${t.dispatchedQuantity} >= 0 and ${t.receivedQuantity} >= 0 and ${t.lostQuantity} >= 0`,
+    ),
+    check("transfer_line_dispatched_within_plan", sql`${t.dispatchedQuantity} <= ${t.quantity}`),
+    // Conservation: every dispatched unit is either received, declared lost, or still in transit.
+    check(
+      "transfer_line_conserved",
+      sql`${t.receivedQuantity} + ${t.lostQuantity} <= ${t.dispatchedQuantity}`,
+    ),
+  ],
+);

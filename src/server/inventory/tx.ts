@@ -2,11 +2,21 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { InventoryError } from "./errors";
 
-/** Runs `fn` in one READ COMMITTED transaction. Keep the work inside short and purely transactional. */
+/** A pool, or a client that is already inside a transaction. */
+export type Db = Pool | PoolClient;
+
+const isClient = (db: Db): db is PoolClient => typeof (db as PoolClient).release === "function";
+
+/**
+ * Runs `fn` in one READ COMMITTED transaction. Keep the work inside short and purely transactional.
+ * Given a client that is already in a transaction, joins it instead of opening another, so several
+ * inventory operations and a status change can commit or roll back together.
+ */
 export async function withTransaction<T>(
-  pool: Pool,
+  pool: Db,
   fn: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
+  if (isClient(pool)) return fn(pool);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

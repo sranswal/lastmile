@@ -893,3 +893,104 @@ export function planRedistribution(input: PlanInput): RedistributionPlan {
     recipients: recipientsOut,
   };
 }
+
+export interface TransferValidation {
+  ok: boolean;
+  checks: Check[];
+  /** First hard failure, in plain words. */
+  reason: string | null;
+}
+
+/**
+ * Re-checks an existing transfer (identified by donor, recipient, medicine, and batch quantities)
+ * against current records. Used before approval so a recommendation that has gone stale (donor
+ * stock used, route closed, shortage already covered) cannot be approved on old evidence.
+ */
+export function validateTransfer(
+  input: PlanInput,
+  spec: {
+    donorFacilityId: string;
+    recipientFacilityId: string;
+    medicineId: string;
+    lines: { batchId: number; quantity: number }[];
+  },
+): TransferValidation {
+  const fail = (id: string, label: string, detail: string): TransferValidation => ({
+    ok: false,
+    checks: [{ id, label, passed: false, hard: true, detail }],
+    reason: detail,
+  });
+  const donor = input.parties.find(
+    (p) => p.facility.id === spec.donorFacilityId && p.medicine.id === spec.medicineId,
+  );
+  const recipient = input.parties.find(
+    (p) => p.facility.id === spec.recipientFacilityId && p.medicine.id === spec.medicineId,
+  );
+  if (!donor || !recipient)
+    return fail(
+      "parties",
+      "Donor and recipient hold this medicine",
+      "Donor or recipient no longer holds records for this medicine.",
+    );
+  const route = findRoute(input.routes, donor.facility.id, recipient.facility.id);
+  if (!route)
+    return fail(
+      "route_exists",
+      "A route exists",
+      "No transport route exists between these facilities.",
+    );
+
+  const { policy, asOf, now } = input;
+  const ctx: Ctx = {
+    asOf,
+    now,
+    policy,
+    nowOffsetHours: (now.getTime() - Date.parse(`${asOf}T00:00:00Z`)) / 3_600_000,
+  };
+  const byId = new Map(donor.batches.map((b) => [b.id, b]));
+  const lines: TransferLine[] = [];
+  for (const l of spec.lines) {
+    const b = byId.get(l.batchId);
+    if (!b)
+      return fail(
+        "batch_belongs_to_donor",
+        "Batches belong to the donor",
+        `Batch ${l.batchId} is not held by the donor.`,
+      );
+    lines.push({
+      batchId: b.id,
+      batchNumber: b.batchNumber ?? null,
+      expiryDate: b.expiryDate,
+      quantity: l.quantity,
+    });
+  }
+  const totalHours = policy.approvalHours + policy.dispatchPrepHours + route.hours;
+  const arrivalHours = ctx.nowOffsetHours + totalHours;
+  const result = assessTransfer(
+    ctx,
+    {
+      donor,
+      recipient,
+      route,
+      lines,
+      arrivalDay: Math.ceil(arrivalHours / HOURS),
+      arrivalDate: addDays(asOf, Math.floor(arrivalHours / HOURS)),
+      totalHours,
+    },
+    new Map(),
+    [],
+  );
+  const checks = [...result.checks];
+  const stillShort = recipient.assessment.pessimisticStockoutInDays !== null;
+  checks.push({
+    id: "shortage_still_predicted",
+    label: "The recipient shortage is still predicted",
+    passed: stillShort,
+    hard: true,
+    detail: stillShort
+      ? "A stockout is still projected for the recipient"
+      : "No stockout is projected any more, for example because other supply is now confirmed",
+  });
+  const failed = checks.find((c) => c.hard && !c.passed);
+  return { ok: !failed, checks, reason: failed ? `${failed.label}: ${failed.detail}` : null };
+}

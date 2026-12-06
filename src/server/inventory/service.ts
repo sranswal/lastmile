@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { InventoryError } from "./errors";
-import { runIdempotent, withTransaction, type Replayable } from "./tx";
+import { runIdempotent, withTransaction, type Db, type Replayable } from "./tx";
 
 /*
  * Inventory core. Every mutation runs in one short transaction that updates the batch balance,
@@ -77,7 +77,7 @@ async function insertMovement(
  * always the origin of every on-hand unit. Re-registering the same natural key returns the batch.
  */
 export async function registerBatch(
-  pool: Pool,
+  pool: Db,
   input: {
     facilityId: string;
     medicineId: string;
@@ -111,7 +111,7 @@ export type StockChange = { batchId: number; onHand: number };
 
 /** Adds received units to an existing batch. */
 export async function receiveStock(
-  pool: Pool,
+  pool: Db,
   input: {
     batchId: number;
     quantity: number;
@@ -159,7 +159,7 @@ export async function receiveStock(
  * units that are reserved or quarantined; release those first.
  */
 export async function adjustStock(
-  pool: Pool,
+  pool: Db,
   input: {
     batchId: number;
     delta: number;
@@ -222,7 +222,7 @@ export type ReservationRef = { reservationId: number; batchId: number; quantity:
  * caller's responsibility).
  */
 export async function reserveStock(
-  pool: Pool,
+  pool: Db,
   input: {
     allocations: { batchId: number; quantity: number }[];
     ownerRef: string;
@@ -322,7 +322,7 @@ export type ReservationOutcome = { reservationId: number; remaining: number; sta
 
 /** Releases reserved units back to availability. Omit `quantity` to release the whole remainder. */
 export async function releaseReservation(
-  pool: Pool,
+  pool: Db,
   input: { reservationId: number; quantity?: number; idempotencyKey: string },
 ): Promise<Replayable<ReservationOutcome>> {
   const v = parse(
@@ -372,7 +372,7 @@ export async function releaseReservation(
  * The units leave on_hand and reserved together and a dispatch movement is recorded.
  */
 export async function consumeReservation(
-  pool: Pool,
+  pool: Db,
   input: {
     reservationId: number;
     quantity: number;
@@ -444,7 +444,7 @@ export type Drift = {
  *   reserved derived from open reservations' remaining quantities
  */
 export async function reconcileInventory(
-  pool: Pool,
+  pool: Db,
   scope: { facilityId?: string } = {},
 ): Promise<Drift[]> {
   const { rows } = await pool.query<{

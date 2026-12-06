@@ -38,8 +38,14 @@ export interface StockSummary {
 
 export interface IncomingSummary {
   countedUnits: number;
-  counted: { orderId: number; quantity: number; arrivalDay: number }[];
-  excluded: { orderId: number; quantity: number; reason: string }[];
+  /** `orderId` is a purchase order id, or a transfer id when `source` is "transfer". */
+  counted: {
+    source?: "order" | "transfer";
+    orderId: number | string;
+    quantity: number;
+    arrivalDay: number;
+  }[];
+  excluded: { orderId: number | string; quantity: number; reason: string }[];
 }
 
 export interface Assessment {
@@ -82,6 +88,8 @@ export interface AssessInput {
   observations: Observation[];
   batches: BatchRecord[];
   orders: OrderRecord[];
+  /** Approved transfers still on their way to this facility. Proposals are never passed here. */
+  incomingTransfers?: { id: string; quantity: number; expectedOn: string }[];
   leadTimeDays: number | null;
   inventoryUpdatedAt: Date | null;
   policy: Policy;
@@ -186,6 +194,19 @@ export function assessStockout(input: AssessInput): Assessment {
     incoming.counted.push({ orderId: o.id, quantity: o.quantity, arrivalDay });
     incoming.countedUnits += o.quantity;
     supplies.push({ quantity: o.quantity, arrivalDay });
+  }
+  for (const tr of input.incomingTransfers ?? []) {
+    if (tr.quantity <= 0) continue;
+    // A late shipment is still physically on its way, so it counts from today rather than being dropped.
+    const arrivalDay = Math.max(0, diffDays(asOf, tr.expectedOn));
+    incoming.counted.push({
+      source: "transfer",
+      orderId: tr.id,
+      quantity: tr.quantity,
+      arrivalDay,
+    });
+    incoming.countedUnits += tr.quantity;
+    supplies.push({ quantity: tr.quantity, arrivalDay });
   }
 
   const base = {
