@@ -9,6 +9,8 @@ import { signIn, signOut } from "./helpers";
 test.describe.configure({ mode: "serial" });
 
 let transferUrl = "";
+// The recommended donor depends on the plan; the demo accounts cover the district hospital and hub.
+let donorStaff = "dh";
 
 const latest = (page: Page) => page.getByRole("status").filter({ hasText: "Latest update" });
 
@@ -16,9 +18,12 @@ test("recipient operator submits the recommended transfer for approval", async (
   await signIn(page, "riverbend.operator@lastmile.demo");
   await page.goto("/lifeline?q=Riverbend");
   const plan = page.getByRole("region", { name: /Oxytocin injection.*for Riverbend/ });
-  const card = plan.getByRole("article", {
-    name: /from Northfield District Hospital to Riverbend/,
-  });
+  const card = plan
+    .getByRole("article", {
+      name: /from Northfield District (Hospital|Medicine Hub) to Riverbend/,
+    })
+    .first();
+  donorStaff = /Medicine Hub/.test((await card.getAttribute("aria-label")) ?? "") ? "hub" : "dh";
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: "Submit for approval" }).click();
   // Once submitted, the recommendation shows the transfer it became instead of the submit button.
@@ -32,7 +37,7 @@ test("recipient operator submits the recommended transfer for approval", async (
 });
 
 test("donor approver approves after revalidation, reserving the stock", async ({ page }) => {
-  await signIn(page, "dh.approver@lastmile.demo");
+  await signIn(page, `${donorStaff}.approver@lastmile.demo`);
   await page.goto(transferUrl);
   page.on("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Approve and reserve stock" }).click();
@@ -50,7 +55,7 @@ test("the approved transfer counts as incoming supply for the recipient", async 
 });
 
 test("donor operator dispatches the shipment", async ({ page }) => {
-  await signIn(page, "dh.operator@lastmile.demo");
+  await signIn(page, `${donorStaff}.operator@lastmile.demo`);
   await page.goto(transferUrl);
   page.on("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Record dispatch" }).click();

@@ -1108,7 +1108,7 @@ function planWith(input: PlanInput): RedistributionPlan {
         commit(
           pick.st,
           pick.o,
-          `Selected because, among ${scored.length} feasible transfers for this medicine across the network, it removes the most criticality-weighted unmet demand (${pick.benefit.toFixed(1)} weighted days); donors fewer shortages can reach are used first.`,
+          `Selected because, among ${scored.length} feasible ${scored.length === 1 ? "transfer" : "transfers"} for this medicine across the network, it removes the most criticality-weighted unmet demand (${pick.benefit.toFixed(1)} weighted days); donors fewer shortages can reach are used first.`,
         );
         // The donor's stock and the recipient's supply changed: re-evaluate what depends on them.
         for (const k of [...cache.keys()]) {

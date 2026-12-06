@@ -6,3 +6,5 @@ coverage
 playwright-report
 test-results
 .next-e2e
+# Rewritten by Next.js in its own style
+tsconfig.json

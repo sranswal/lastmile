@@ -17,7 +17,7 @@ test.describe("Lifeline redistribution", () => {
     await expect(page.getByRole("heading", { name: "Lifeline", level: 1 })).toBeVisible();
     const p = plan(page, /Oxytocin injection/, /Riverbend/);
     await expect(p).toBeVisible();
-    await expect(p.getByText("Prevents stockout").first()).toBeVisible();
+    await expect(p.getByText(/Prevents stockout|Delays stockout/).first()).toBeVisible();
     await expect(p.getByText(/Proposed, not yet approved/).first()).toBeVisible();
     await expect(p.getByRole("table", { name: undefined }).first()).toBeVisible();
     await expect(p.getByRole("row", { name: /Pessimistic stockout/ }).first()).toBeVisible();

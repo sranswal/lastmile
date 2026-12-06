@@ -33,12 +33,12 @@ Every page under Facilities shows the **Medicine Security Score** for that facil
 
 All figures come from deterministic services over the database. Gemini only explains them.
 
-- **Demand.** An exponentially weighted mean of observed daily consumption over the last 90 days. Days when stock ran out are treated as a lower bound on demand, not as zero, and days with no record are excluded. When recent demand is clearly above earlier demand, the recent 7-day mean is used so the forecast does not lag a surge. Fewer than 7 observed days gives no forecast at all.
+- **Demand.** Each facility-medicine series gets its demand rate from adaptive model selection. Candidates are a 90-day mean, 28-day and 7-day means, and an exponentially weighted mean that switches to the recent 7-day mean when demand is clearly rising (plus Croston's method for intermittent series). Each is scored on past 7-day windows using only earlier history, with under-forecasts weighted 1.25 times over-forecasts; the lowest score wins, and a simpler method within 5% of the best is preferred. When demand is rising the rate never drops below the surge-aware estimate, and with fewer than 8 clean windows the higher of the weighted estimate and the 28-day mean is used. Days when stock ran out are a lower bound on demand, not zero, and days with no record are excluded. Fewer than 7 observed days gives no forecast at all. The chosen method and the reason are shown on each forecast.
 - **Stock and supply.** Usable stock is active, unexpired, unreserved stock that is not on hold. Confirmed purchase orders and approved transfers count as incoming supply. Delayed, overdue, requested, and proposed supply does not. Stale inventory reports are rolled forward by expected demand, with no receipts assumed.
 - **Projection.** A day-by-day first-expiry-first-out projection over 28 days gives the expected stockout, units lost to expiry, and unmet demand. A pessimistic projection uses a normal approximation of high demand (about the 10th percentile of stockout time). This is not a calibrated probability.
 - **Expiry.** One shared definition is used everywhere: units already expired, units projected to expire unused within the 28-day forecast horizon, the same projection over the 120-day rescue look-ahead, what is still at risk after proposed shortage transfers, and what can be rescued by a transfer that passes every check. Each figure is shown with its horizon.
 - **Deadlines.** `latest start = pessimistic stockout - (approval + preparation + transit or supplier lead time + buffer)`. Each component is counted once. A deadline is shown as sufficient, action soon, immediate, missed, or unavailable.
-- **Redistribution.** A priority-ordered greedy heuristic, not a proven optimizer, and labelled as such. Priority is `criticality x urgency x (1 + access)`. Every proposal passes one constraint checker. The checker covers:
+- **Redistribution.** LASTMILE builds candidate plans and keeps the one that leaves the least criticality-weighted unmet demand (pessimistic projection, in days of each facility's own demand), then fewer stockout days, then lower transport cost. The main candidate is marginal-benefit allocation: across the whole network, the transfer that removes the most weighted shortage goes first, sized to the recipient's projected shortfall; donors that fewer shortages can reach are used first, token shipments are skipped, and only then is spare surplus used to rebuild safety stock. The other candidate is the original priority heuristic (priority = `criticality x urgency x (1 + access)`), kept as a named baseline. Neither is a proven optimizer, and both are labelled as heuristics. Every proposal passes one constraint checker. The checker covers:
   - same medicine, strength, and form
   - batch status and shelf life on arrival
   - reservations
@@ -71,7 +71,7 @@ All figures come from deterministic services over the database. Gemini only expl
 
 - **Sandbox.** Scenarios (presets for the simulated network, or up to three custom events for any workspace) change an in-memory copy of the records. Each strategy is played forward over seeded demand paths, and identical records, scenario, and seed give identical results. Runs are saved with a fingerprint of their starting data. Sandbox never changes operational records.
 
-All thresholds are simulated operational defaults (policy `sim-policy-v1`, score `sim-score-v1`) in `src/domain/policy.ts` and `src/domain/score.ts`. They are not clinical or regulatory standards and need validation before real-world use.
+All thresholds are configurable operational defaults (policy `sim-policy-v2` when no workspace version has been activated) in `src/domain/policy.ts` and `src/domain/score.ts`. Administrators can activate new versions per workspace under **Admin, Policy**: values are validated (ranges, units, and relationships such as score weights totalling 100), activation needs a reason and an explicit confirmation, versions are immutable and audited, and every forecast, plan, score, transfer, and saved scenario records the version it used. Approval re-checks a pending transfer under the active version, and a saved scenario can be rerun under its original version. These are not clinical or regulatory standards and need validation before real-world use.
 
 ## Architecture
 
@@ -125,18 +125,19 @@ cp .env.example .env        # then edit .env
 
 Environment variables (see `.env.example`):
 
-| Variable                                                                 | Required     | Purpose                                                              |
-| ------------------------------------------------------------------------ | ------------ | -------------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`                                                      | For Docker   | Password for the local database container                            |
-| `DATABASE_URL`                                                           | Yes          | Application database                                                 |
-| `TEST_DATABASE_URL`                                                      | For tests    | Separate database whose name ends in `_test`; tests refuse any other |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`                                        | Yes          | Firebase project id. A `demo-` id means emulator only                |
-| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`       | Real project | Public web app configuration                                         |
-| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST` | Emulator     | Both set to the emulator address, or both empty                      |
-| `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`                          | Real project | Server-only service account credentials                              |
-| `LASTMILE_SECURE_COOKIES`                                                | Optional     | `false` only for plain-http local development                        |
-| `GEMINI_API_KEY`, `GEMINI_MODEL`                                         | Optional     | Server-only Gemini configuration; no default model                   |
-| `GEMINI_ENABLED`                                                         | Optional     | `false` turns Gemini off even when it is configured                  |
+| Variable                                                                 | Required     | Purpose                                                                    |
+| ------------------------------------------------------------------------ | ------------ | -------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD`                                                      | For Docker   | Password for the local database container                                  |
+| `DATABASE_URL`                                                           | Yes          | Application database                                                       |
+| `TEST_DATABASE_URL`                                                      | For tests    | Separate database whose name ends in `_test`; tests refuse any other       |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`                                        | Yes          | Firebase project id. A `demo-` id means emulator only                      |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`       | Real project | Public web app configuration                                               |
+| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST` | Emulator     | Both set to the emulator address, or both empty                            |
+| `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`                          | Real project | Server-only service account credentials                                    |
+| `LASTMILE_SECURE_COOKIES`                                                | Optional     | `false` only for plain-http local development                              |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`                                         | Optional     | Server-only Gemini configuration; no default model                         |
+| `GEMINI_ENABLED`                                                         | Optional     | `false` turns Gemini off even when it is configured                        |
+| `GUEST_ACCESS_ENABLED`, `GUEST_SESSION_SECRET`                           | Optional     | Turn on guest exploration; the secret (32+ characters) signs guest cookies |
 
 The application refuses mixed configurations: the emulator works only with a `demo-` project id, and a real project id refuses emulator hosts.
 
@@ -189,6 +190,18 @@ Exploration accounts exist only in the emulator, use the password `lastmile-demo
    ```
 
    This works only while the workspace has no network administrator. Further people are invited from **Members**.
+
+## Guest exploration
+
+With `GUEST_ACCESS_ENABLED=true` and a `GUEST_SESSION_SECRET` of at least 32 random characters, the sign-in page offers **Explore LASTMILE** to visitors without an account.
+
+- A guest session is a signed, HTTP-only cookie with a random id that expires after two hours. There is no account, membership, or database row for a guest.
+- Guests see a simulated network built in memory from the seed. They never read or write the database, so they cannot see operational or exploration records, and no guest can affect another.
+- Guests can use Pulse, Briefing, Network, Foresight, Rescue, Lifeline and Source recommendations, facility scores, and Ask Lastmile with the built-in summary only (never Gemini).
+- Guest Sandbox runs are unsaved previews limited to 20 demand paths and 28 days, 5 runs per guest per 10 minutes and 20 per minute across all guests. New guest sessions are limited to 10 per client address per hour.
+- Admin, Data, Members, exports, saved runs, and every server action require a member session; guests are refused.
+
+These limits are per server instance. A public deployment should also rate-limit at the edge.
 
 ## Setting up an operational network
 
@@ -256,8 +269,8 @@ A `Dockerfile` is included. `NEXT_PUBLIC_*` values are compiled into the browser
 - Policy thresholds, criticality tiers, the security score, and expiry rules are simulated defaults that need operational and pharmaceutical validation.
 - Forecasts use a transparent baseline method. Each forecast page shows a rolling-origin backtest of past fit, and the method benchmark compares it with simpler methods. On stable demand a long historical mean can match or beat it; the benchmark shows the measured comparison for your data. Day-of-week effects and automatic model selection are not implemented, and no future accuracy is claimed.
 - The pessimistic estimate is a normal approximation. The calibration check compares it with a Monte Carlo bootstrap on past data; neither is a calibrated probability.
-- Redistribution uses a heuristic, not a proven-optimal solver. The Sandbox allocation comparison can show simpler strategies doing as well or better on some measures.
-- Operational policy parameters are read-only in the application; changing them is a deployment decision.
+- Redistribution uses heuristics, not a proven-optimal solver. The Sandbox allocation comparison shows each strategy's measured outcome, including where a simpler strategy does as well or better, and the plan in use typically makes more, smaller transfers, so its transport cost is higher.
+- Policy changes apply to the workspace as a whole; there is no per-facility policy.
 - Travel times, transport costs, and supplier lead times are estimates from the records, not live tracking.
 - Briefings are generated on request. There is no background monitoring or scheduled job.
 - Score history is not stored, so score changes over time are not shown.
