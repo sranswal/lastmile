@@ -3,13 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { DEFAULT_POLICY } from "@/domain/policy";
-import { validateTransfer } from "@/domain/redistribution";
+import { validateTransfer, type Outcome } from "@/domain/redistribution";
 import { ForbiddenError } from "@/server/auth/permissions";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { InventoryError } from "@/server/inventory/errors";
 import { loadNetworkSnapshot } from "@/server/analytics/network";
 import { partiesFromSnapshot, planFromSnapshot } from "@/server/analytics/plan";
+import { rescueFromSnapshot } from "@/server/analytics/rescue";
 import { TransferError } from "@/server/transfers/lifecycle";
 import {
   approveTransfer,
@@ -71,9 +72,14 @@ export async function submitProposalAction(_: ActionState, form: FormData): Prom
     const pool = getPool();
     const snapshot = await loadNetworkSnapshot(pool, { workspace: actor.workspace });
     const plan = planFromSnapshot(snapshot);
-    const rec = plan.recipients.find((r) => r.proposals.some((p) => p.id === proposalId));
-    const proposal = rec?.proposals.find((p) => p.id === proposalId);
-    if (!rec || !proposal)
+    const candidates = [
+      ...plan.recipients.flatMap((r) => r.proposals),
+      ...(proposalId.includes(":rescue:")
+        ? rescueFromSnapshot(snapshot, plan).flatMap((o) => o.proposals)
+        : []),
+    ];
+    const proposal = candidates.find((p) => p.id === proposalId);
+    if (!proposal)
       return {
         ok: false,
         message:
@@ -82,7 +88,7 @@ export async function submitProposalAction(_: ActionState, form: FormData): Prom
     const r = await submitTransfer(pool, actor, {
       proposal,
       workspace: actor.workspace,
-      medicineId: rec.medicine.id,
+      medicineId: proposal.medicine.id,
       policyVersion: plan.policyVersion,
       idempotencyKey: key,
     });
@@ -113,8 +119,9 @@ export async function approveAction(_: ActionState, form: FormData): Promise<Act
       recipient_facility_id: string;
       medicine_id: string;
       workspace: string;
+      outcome: Outcome;
     }>(
-      "SELECT donor_facility_id, recipient_facility_id, medicine_id, workspace FROM transfer_order WHERE id = $1",
+      "SELECT donor_facility_id, recipient_facility_id, medicine_id, workspace, outcome FROM transfer_order WHERE id = $1",
       [transferId],
     );
     const row = t.rows[0];
@@ -138,6 +145,7 @@ export async function approveAction(_: ActionState, form: FormData): Promise<Act
         donorFacilityId: row.donor_facility_id,
         recipientFacilityId: row.recipient_facility_id,
         medicineId: row.medicine_id,
+        outcome: row.outcome,
         lines: lines.rows.map((l) => ({ batchId: l.donor_batch_id, quantity: l.quantity })),
       },
     );

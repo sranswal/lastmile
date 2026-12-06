@@ -81,7 +81,9 @@ export function projectInventory(args: {
     }
     for (const b of live) {
       if (b.units > 0 && b.expiryDate < date) {
-        if (d >= 0) expiryLosses.push({ batchId: b.id, units: b.units, day: d });
+        // Stock that had already expired before the as-of date is reported as expired, not as a projected loss.
+        if (d >= 0 && b.expiryDate >= args.asOf)
+          expiryLosses.push({ batchId: b.id, units: b.units, day: d });
         b.units = 0;
       }
     }

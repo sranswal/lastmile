@@ -5,7 +5,8 @@ import { DeadlineBadge, RiskBadge } from "@/components/ui/risk-badges";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DEFAULT_POLICY } from "@/domain/policy";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDec, fmtInt } from "@/lib/format";
-import { getPlan, getProcurement, getSnapshot } from "@/server/analytics/load";
+import { getPlan, getProcurement, getScores, getSnapshot } from "@/server/analytics/load";
+import { ScoreBadge } from "@/components/ui/score-badge";
 import { summarizeNetwork } from "@/server/analytics/summary";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export default async function PulsePage() {
     0,
   );
   const procurement = await getProcurement();
+  const scoreBy = new Map((await getScores()).map((s) => [s.facility.id, s.score]));
   const urgentOrders = procurement.filter((i) => i.recommendation.urgency !== "planned");
   const emergencies = procurement.filter((i) => i.recommendation.urgency === "emergency").length;
   const horizon = DEFAULT_POLICY.horizonDays;
@@ -244,6 +246,9 @@ export default async function PulsePage() {
                   Type
                 </th>
                 <th scope="col" className="px-3 py-2">
+                  Security score
+                </th>
+                <th scope="col" className="px-3 py-2">
                   Highest risk
                 </th>
                 <th scope="col" className="px-3 py-2 text-right">
@@ -257,9 +262,21 @@ export default async function PulsePage() {
             <tbody className="divide-y divide-line">
               {summary.facilities.map((r) => (
                 <tr key={r.facility.id}>
-                  <td className="px-3 py-2 font-semibold text-forest-900">{r.facility.name}</td>
+                  <td className="px-3 py-2">
+                    <Link
+                      className="font-semibold text-forest-900 underline"
+                      href={`/facilities/${r.facility.code}`}
+                    >
+                      {r.facility.name}
+                    </Link>
+                  </td>
                   <td className="px-3 py-2">
                     {FACILITY_TYPE_LABEL[r.facility.type] ?? r.facility.type}
+                  </td>
+                  <td className="px-3 py-2">
+                    {scoreBy.get(r.facility.id) ? (
+                      <ScoreBadge score={scoreBy.get(r.facility.id)!} />
+                    ) : null}
                   </td>
                   <td className="px-3 py-2">
                     <RiskBadge severity={r.worst} />

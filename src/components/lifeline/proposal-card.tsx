@@ -9,6 +9,7 @@ const OUTCOME: Record<Outcome, { tone: "healthy" | "warning" | "info"; label: st
   delays_stockout: { tone: "warning", label: "Delays stockout only" },
   reduces_shortfall: { tone: "warning", label: "Reduces shortfall, arrives late" },
   restores_safety_stock: { tone: "info", label: "Restores safety stock" },
+  rescues_expiring_stock: { tone: "healthy", label: "Rescues expiring stock" },
 };
 
 export function ProposalCard({

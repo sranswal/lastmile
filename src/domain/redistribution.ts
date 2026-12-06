@@ -91,7 +91,12 @@ export interface TransferLine {
 }
 
 export type Outcome =
-  "prevents_stockout" | "delays_stockout" | "reduces_shortfall" | "restores_safety_stock";
+  | "prevents_stockout"
+  | "delays_stockout"
+  | "reduces_shortfall"
+  | "restores_safety_stock"
+  /** Moves stock the donor would otherwise lose to expiry to a facility that can use it in time. */
+  | "rescues_expiring_stock";
 
 export interface ProjectionSummary {
   /** Day offset of the stockout, or null when none occurs within the horizon. */
@@ -162,6 +167,8 @@ export interface RedistributionPlan {
 }
 
 const HOURS = 24;
+/** Furthest look-ahead, in days, when checking that a recipient uses transferred stock before it expires. */
+const EXPIRY_CHECK_MAX_DAYS = 365;
 
 interface Ctx {
   asOf: string;
@@ -368,7 +375,8 @@ export function assessTransfer(
   const recExpAfter = project(ctx, recipient, {
     pessimistic: false,
     extraSupplies: [...recipientExtras, ...supplies],
-    horizonDays: Math.max(ctx.policy.horizonDays, lastUse + 2),
+    // Long-dated stock is checked over at most a year: expiry beyond that is outside operational planning.
+    horizonDays: Math.min(EXPIRY_CHECK_MAX_DAYS, Math.max(ctx.policy.horizonDays, lastUse + 2)),
   });
   const lost = recExpAfter.expiryLosses.filter((l) => String(l.batchId).startsWith("xfer-"));
   checks.push({
@@ -550,6 +558,7 @@ const OUTCOME_RANK: Record<Outcome, number> = {
   delays_stockout: 2,
   reduces_shortfall: 1,
   restores_safety_stock: 1,
+  rescues_expiring_stock: 0,
 };
 
 function classify(
@@ -913,6 +922,7 @@ export function validateTransfer(
     recipientFacilityId: string;
     medicineId: string;
     lines: { batchId: number; quantity: number }[];
+    outcome?: Outcome;
   },
 ): TransferValidation {
   const fail = (id: string, label: string, detail: string): TransferValidation => ({
@@ -981,16 +991,311 @@ export function validateTransfer(
     [],
   );
   const checks = [...result.checks];
-  const stillShort = recipient.assessment.pessimisticStockoutInDays !== null;
-  checks.push({
-    id: "shortage_still_predicted",
-    label: "The recipient shortage is still predicted",
-    passed: stillShort,
-    hard: true,
-    detail: stillShort
-      ? "A stockout is still projected for the recipient"
-      : "No stockout is projected any more, for example because other supply is now confirmed",
-  });
+  // A rescue transfer moves stock that would otherwise expire; it does not need a recipient shortage.
+  const stillShort =
+    spec.outcome === "rescues_expiring_stock" ||
+    recipient.assessment.pessimisticStockoutInDays !== null;
+  if (spec.outcome !== "rescues_expiring_stock")
+    checks.push({
+      id: "shortage_still_predicted",
+      label: "The recipient shortage is still predicted",
+      passed: stillShort,
+      hard: true,
+      detail: stillShort
+        ? "A stockout is still projected for the recipient"
+        : "No stockout is projected any more, for example because other supply is now confirmed",
+    });
   const failed = checks.find((c) => c.hard && !c.passed);
   return { ok: !failed, checks, reason: failed ? `${failed.label}: ${failed.detail}` : null };
+}
+
+/*
+ * Expiry rescue exchange. Finds batches that FEFO projection says will expire before the holding
+ * facility can use them, and matches them with facilities that can use them in time. Each match
+ * passes the same constraint checks as a shortage transfer, including the recipient's FEFO
+ * consumption capacity before expiry, so a match never just moves the waste somewhere else.
+ * Matches start from the stock already committed by shortage proposals, so the two never claim the
+ * same units.
+ */
+
+export interface AtRiskBatch {
+  facility: FacilityRef;
+  medicine: MedicineRef;
+  batchId: number;
+  batchNumber: string | null;
+  expiryDate: string;
+  unitCost: number | null;
+  /** Units the holder is projected to lose to expiry at its expected demand. */
+  unitsAtRisk: number;
+  valueAtRisk: number | null;
+  /** Day offset on which the batch becomes unusable. */
+  expiresInDays: number;
+}
+
+export interface RescueOpportunity {
+  batch: AtRiskBatch;
+  proposals: TransferProposal[];
+  rescuedUnits: number;
+  unmatchedUnits: number;
+  note: string;
+}
+
+const RESCUE_LOOKAHEAD_DAYS = 120;
+
+/** `committed` removes stock already claimed by other proposals, so the same units are not counted as at risk. */
+export function findAtRiskBatches(
+  input: PlanInput,
+  committed?: Map<string, Removals>,
+): AtRiskBatch[] {
+  const { policy, asOf, now } = input;
+  const ctx: Ctx = {
+    asOf,
+    now,
+    policy,
+    nowOffsetHours: (now.getTime() - Date.parse(`${asOf}T00:00:00Z`)) / 3_600_000,
+  };
+  const out: AtRiskBatch[] = [];
+  for (const party of input.parties) {
+    if (party.assessment.demand.dailyDemand === null) continue;
+    const latest = party.batches
+      .filter((b) => b.status === "active" && usableUnits(b) > 0)
+      .reduce((m, b) => (b.expiryDate > m ? b.expiryDate : m), asOf);
+    const horizon = Math.min(
+      RESCUE_LOOKAHEAD_DAYS,
+      Math.max(policy.horizonDays, diffDays(asOf, latest) + 2),
+    );
+    const r = project(ctx, party, {
+      pessimistic: false,
+      horizonDays: horizon,
+      removals: committed?.get(party.facility.id),
+    });
+    for (const loss of r.expiryLosses) {
+      const b = party.batches.find((x) => x.id === loss.batchId);
+      if (!b || loss.units <= 0) continue;
+      out.push({
+        facility: party.facility,
+        medicine: party.medicine,
+        batchId: b.id,
+        batchNumber: b.batchNumber ?? null,
+        expiryDate: b.expiryDate,
+        unitCost: b.unitCost ?? null,
+        unitsAtRisk: Math.round(loss.units),
+        valueAtRisk:
+          b.unitCost === null || b.unitCost === undefined
+            ? null
+            : Math.round(loss.units) * b.unitCost,
+        expiresInDays: loss.day,
+      });
+    }
+  }
+  return out.sort(
+    (a, b) =>
+      (b.valueAtRisk ?? 0) - (a.valueAtRisk ?? 0) ||
+      a.expiresInDays - b.expiresInDays ||
+      a.batchId - b.batchId,
+  );
+}
+
+export function planExpiryRescue(
+  input: PlanInput,
+  committed: RedistributionPlan,
+): RescueOpportunity[] {
+  const { policy, asOf, now } = input;
+  const ctx: Ctx = {
+    asOf,
+    now,
+    policy,
+    nowOffsetHours: (now.getTime() - Date.parse(`${asOf}T00:00:00Z`)) / 3_600_000,
+  };
+  const removals = new Map<string, Removals>();
+  const removalsFor = (id: string) => removals.get(id) ?? removals.set(id, new Map()).get(id)!;
+  const extras = new Map<string, ProjectionSupply[]>();
+  const extrasFor = (key: string) => extras.get(key) ?? extras.set(key, []).get(key)!;
+  for (const r of committed.recipients) {
+    for (const p of r.proposals) {
+      for (const l of p.lines)
+        removalsFor(p.donor.id).set(
+          l.batchId,
+          (removalsFor(p.donor.id).get(l.batchId) ?? 0) + l.quantity,
+        );
+      extrasFor(`${p.recipient.id}|${p.medicine.id}`).push(
+        ...p.lines.map((l) => ({
+          id: `xfer-${l.batchId}`,
+          quantity: l.quantity,
+          arrivalDay: Math.ceil((ctx.nowOffsetHours + p.timing.totalHours) / HOURS),
+          expiryDate: addDays(l.expiryDate, -policy.expiryBufferDays),
+        })),
+      );
+    }
+  }
+
+  const out: RescueOpportunity[] = [];
+  for (const batch of findAtRiskBatches(input, removals)) {
+    const donor = input.parties.find(
+      (p) => p.facility.id === batch.facility.id && p.medicine.id === batch.medicine.id,
+    )!;
+    const db = donor.batches.find((b) => b.id === batch.batchId)!;
+    let remaining = Math.min(
+      batch.unitsAtRisk,
+      Math.max(0, usableUnits(db) - (removalsFor(donor.facility.id).get(db.id) ?? 0)),
+    );
+    const proposals: TransferProposal[] = [];
+    const candidates = input.parties
+      .filter(
+        (p) =>
+          p.medicine.id === donor.medicine.id &&
+          p.facility.id !== donor.facility.id &&
+          p.assessment.demand.dailyDemand,
+      )
+      .sort(
+        (a, b) =>
+          Number(b.assessment.pessimisticStockoutInDays !== null) -
+            Number(a.assessment.pessimisticStockoutInDays !== null) ||
+          (findRoute(input.routes, donor.facility.id, a.facility.id)?.hours ?? Infinity) -
+            (findRoute(input.routes, donor.facility.id, b.facility.id)?.hours ?? Infinity) ||
+          a.facility.code.localeCompare(b.facility.code),
+      );
+    for (const recipient of candidates) {
+      if (remaining <= 0) break;
+      const route = findRoute(input.routes, donor.facility.id, recipient.facility.id);
+      if (
+        !route ||
+        !route.available ||
+        (donor.medicine.storage === "cold_chain" && !route.coldChain)
+      )
+        continue;
+      const totalHours = policy.approvalHours + policy.dispatchPrepHours + route.hours;
+      const arrivalHours = ctx.nowOffsetHours + totalHours;
+      const arrivalDay = Math.ceil(arrivalHours / HOURS);
+      const arrivalDate = addDays(asOf, Math.floor(arrivalHours / HOURS));
+      const recipExtras = extrasFor(`${recipient.facility.id}|${recipient.medicine.id}`);
+      const build = (q: number): Transfer => ({
+        donor,
+        recipient,
+        route,
+        lines: [
+          {
+            batchId: db.id,
+            batchNumber: db.batchNumber ?? null,
+            expiryDate: db.expiryDate,
+            quantity: q,
+          },
+        ],
+        arrivalDay,
+        arrivalDate,
+        totalHours,
+      });
+      const ok = (q: number) =>
+        assessTransfer(ctx, build(q), removalsFor(donor.facility.id), recipExtras).hardPass;
+      let lo = 0;
+      let hi = remaining;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (ok(mid)) lo = mid;
+        else hi = mid - 1;
+      }
+      // Ignore token matches too small to be worth a shipment.
+      if (lo < Math.max(1, Math.ceil(batch.unitsAtRisk * 0.05))) continue;
+      const t = build(lo);
+      const checked = assessTransfer(ctx, t, removalsFor(donor.facility.id), recipExtras);
+      const supplies = transferSupplies(ctx, t);
+      const before = {
+        expected: summarize(
+          project(ctx, recipient, { pessimistic: false, extraSupplies: recipExtras }),
+        ),
+        pessimistic: summarize(
+          project(ctx, recipient, { pessimistic: true, extraSupplies: recipExtras }),
+        ),
+      };
+      const after = {
+        expected: summarize(
+          project(ctx, recipient, {
+            pessimistic: false,
+            extraSupplies: [...recipExtras, ...supplies],
+          }),
+        ),
+        pessimistic: summarize(
+          project(ctx, recipient, {
+            pessimistic: true,
+            extraSupplies: [...recipExtras, ...supplies],
+          }),
+        ),
+      };
+      const donorSummary = (r: ProjectionResult) => ({
+        ...summarize(r),
+        safetyStock: donor.assessment.safetyStock ?? 0,
+      });
+      const unit = donor.medicine.unit;
+      proposals.push({
+        id: `${asOf}:rescue:${donor.facility.code}>${recipient.facility.code}:${donor.medicine.code}:${db.id}`,
+        medicine: donor.medicine,
+        donor: donor.facility,
+        recipient: recipient.facility,
+        lines: t.lines,
+        quantity: lo,
+        route: { hours: route.hours, cost: route.cost, note: route.note },
+        timing: {
+          approvalHours: policy.approvalHours,
+          dispatchPrepHours: policy.dispatchPrepHours,
+          transitHours: route.hours,
+          totalHours,
+          arrivalAt: new Date(now.getTime() + totalHours * 3_600_000),
+          deadline: interventionDeadline(
+            {
+              hoursToPessimisticStockout: Math.max(
+                0,
+                (batch.expiresInDays - policy.minShelfLifeAtReceiptDays) * HOURS -
+                  ctx.nowOffsetHours,
+              ),
+              approvalHours: policy.approvalHours,
+              dispatchPrepHours: policy.dispatchPrepHours,
+              deliveryHours: route.hours,
+              bufferHours: 0,
+            },
+            policy,
+          ),
+        },
+        outcome: "rescues_expiring_stock",
+        preventsStockout:
+          before.pessimistic.stockoutDay !== null && after.pessimistic.stockoutDay === null,
+        recipientBefore: before,
+        recipientAfter: after,
+        donorBefore: donorSummary(checked.donorBefore),
+        donorAfter: donorSummary(checked.donorAfter),
+        checks: checked.checks,
+        rationale: [
+          `${donor.facility.name} is projected to lose ${batch.unitsAtRisk} ${unit}s of batch ${db.batchNumber ?? db.id} to expiry on ${db.expiryDate}.`,
+          `${recipient.facility.name} can use ${lo} ${unit}s before expiry at its expected demand, after its existing stock (first-expiry-first-out) and a ${policy.expiryBufferDays}-day buffer.`,
+          recipient.assessment.pessimisticStockoutInDays !== null
+            ? "The recipient also has a predicted shortage, so these units cover real need."
+            : "The recipient has no predicted shortage; these units replace future purchases rather than prevent a stockout.",
+        ],
+        estimatedCost: {
+          transport: route.cost,
+          stockValue: db.unitCost === null || db.unitCost === undefined ? null : db.unitCost * lo,
+        },
+      });
+      for (const l of t.lines)
+        removalsFor(donor.facility.id).set(
+          l.batchId,
+          (removalsFor(donor.facility.id).get(l.batchId) ?? 0) + l.quantity,
+        );
+      recipExtras.push(...supplies);
+      remaining -= lo;
+    }
+    const rescued = proposals.reduce((s, p) => s + p.quantity, 0);
+    out.push({
+      batch,
+      proposals,
+      rescuedUnits: rescued,
+      unmatchedUnits: Math.max(0, batch.unitsAtRisk - rescued),
+      note:
+        proposals.length === 0
+          ? "No facility can use these units before expiry over an open route, so none is suggested."
+          : rescued < batch.unitsAtRisk
+            ? `${batch.unitsAtRisk - rescued} units cannot be placed where they would be used in time and are still expected to expire.`
+            : "All units at risk can be placed where they will be used before expiry.",
+    });
+  }
+  return out;
 }

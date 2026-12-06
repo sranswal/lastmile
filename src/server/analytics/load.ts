@@ -5,6 +5,8 @@ import { currentWorkspace } from "../workspace";
 import { loadNetworkSnapshot } from "./network";
 import { planFromSnapshot } from "./plan";
 import { procurementFromSnapshot } from "./procurement";
+import { rescueFromSnapshot } from "./rescue";
+import { scoresFromSnapshot } from "./security";
 
 /** One snapshot per request, shared by every component that renders it. Requires a signed-in member. */
 export const getSnapshot = cache(async () =>
@@ -18,3 +20,11 @@ export const getPlan = cache(async () => planFromSnapshot(await getSnapshot()));
 export const getProcurement = cache(async () =>
   procurementFromSnapshot(await getSnapshot(), await getPlan()),
 );
+
+/** Expiry rescue matches, starting from stock already committed by shortage proposals. */
+export const getRescue = cache(async () =>
+  rescueFromSnapshot(await getSnapshot(), await getPlan()),
+);
+
+/** Medicine Security Score for every facility. */
+export const getScores = cache(async () => scoresFromSnapshot(await getSnapshot()));

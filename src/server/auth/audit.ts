@@ -27,3 +27,13 @@ export async function recordAudit(client: PoolClient, e: AuditInput): Promise<vo
     ],
   );
 }
+
+/** Writes an audit event on its own, for actions that change no other records. */
+export async function recordAuditPool(pool: import("pg").Pool, e: AuditInput): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await recordAudit(client, e);
+  } finally {
+    client.release();
+  }
+}

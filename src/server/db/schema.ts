@@ -517,3 +517,73 @@ export const transferLine = pgTable(
     ),
   ],
 );
+
+/** Saved Sandbox runs. Separate from operational records: running a scenario never changes inventory. */
+export const simulationRun = pgTable(
+  "simulation_run",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
+    workspace: text("workspace").notNull(),
+    name: text("name").notNull(),
+    scenario: jsonb("scenario").notNull(),
+    asOf: date("as_of", { mode: "string" }).notNull(),
+    policyVersion: text("policy_version").notNull(),
+    /** Fingerprint of the starting records, used to confirm a rerun started from identical conditions. */
+    dataFingerprint: text("data_fingerprint").notNull(),
+    result: jsonb("result").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => appUser.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("simulation_run_workspace").on(t.workspace, t.createdAt)],
+);
+
+/** A briefing marked as reviewed, with the risk level of every pair at that moment. The next briefing reports changes since then. */
+export const briefingReview = pgTable(
+  "briefing_review",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    workspace: text("workspace").notNull(),
+    asOf: date("as_of", { mode: "string" }).notNull(),
+    /** Map of "facilityId|medicineId" to severity. */
+    severities: jsonb("severities").notNull(),
+    reviewedBy: uuid("reviewed_by")
+      .notNull()
+      .references(() => appUser.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("briefing_review_workspace").on(t.workspace, t.reviewedAt)],
+);
+
+/**
+ * CSV imports with provenance. A file is parsed and validated into a preview first; nothing changes
+ * until an authorized user applies it. The file hash prevents the same file being applied twice.
+ */
+export const dataImport = pgTable(
+  "data_import",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspace: text("workspace").notNull(),
+    kind: text("kind").notNull(),
+    fileName: text("file_name").notNull(),
+    fileSha256: text("file_sha256").notNull(),
+    status: text("status").notNull().default("previewed"),
+    rowCount: integer("row_count").notNull(),
+    /** Validated rows ready to apply, and per-row problems. */
+    rows: jsonb("rows").notNull(),
+    errors: jsonb("errors").notNull(),
+    summary: jsonb("summary"),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => appUser.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("data_import_workspace").on(t.workspace, t.createdAt),
+    check("data_import_kind_valid", sql`${t.kind} in ('consumption','stock_count')`),
+    check("data_import_status_valid", sql`${t.status} in ('previewed','applied','discarded')`),
+  ],
+);

@@ -54,6 +54,8 @@ export interface NetworkSnapshot {
   suppliers: Map<string, SupplierOption[]>;
   /** Units on purchase orders awaiting confirmation, keyed by `facilityId|medicineId`. Not supply. */
   requestedUnits: Map<string, number>;
+  /** The records this snapshot was computed from. */
+  records: NetworkRecords;
 }
 
 /**
@@ -281,20 +283,58 @@ export async function loadNetworkSnapshot(
     });
   }
 
+  const records: NetworkRecords = {
+    workspace: options.workspace,
+    asOf,
+    now,
+    facilities,
+    medicines,
+    batches,
+    observations,
+    orders,
+    incomingTransfers,
+    leadByMedicine,
+    routes,
+    suppliers,
+    requestedUnits,
+  };
+  return assessRecords(records, policy);
+}
+
+/** The raw records behind a snapshot. Simulations copy and modify these, never the database. */
+export interface NetworkRecords {
+  workspace: string;
+  asOf: string;
+  now: Date;
+  facilities: FacilityInfo[];
+  medicines: MedicineInfo[];
+  batches: Map<string, BatchRecord[]>;
+  observations: Map<string, Observation[]>;
+  orders: Map<string, OrderRecord[]>;
+  incomingTransfers: Map<string, { id: string; quantity: number; expectedOn: string }[]>;
+  leadByMedicine: Map<string, number>;
+  routes: RouteRecord[];
+  suppliers: Map<string, SupplierOption[]>;
+  requestedUnits: Map<string, number>;
+}
+
+/** Runs the forecasting engine over a set of records. Pure. */
+export function assessRecords(r: NetworkRecords, policy: Policy = DEFAULT_POLICY): NetworkSnapshot {
+  const key = (f: string, m: string) => `${f}|${m}`;
   const pairs: PairAssessment[] = [];
-  for (const facility of facilities) {
-    for (const medicine of medicines) {
+  for (const facility of r.facilities) {
+    for (const medicine of r.medicines) {
       const k = key(facility.id, medicine.id);
-      if (!batches.has(k) && !observations.has(k)) continue;
+      if (!r.batches.has(k) && !r.observations.has(k)) continue;
       const assessment = assessStockout({
-        asOf,
-        now,
+        asOf: r.asOf,
+        now: r.now,
         tier: medicine.tier,
-        observations: observations.get(k) ?? [],
-        batches: batches.get(k) ?? [],
-        orders: orders.get(k) ?? [],
-        incomingTransfers: incomingTransfers.get(k) ?? [],
-        leadTimeDays: leadByMedicine.get(medicine.id) ?? null,
+        observations: r.observations.get(k) ?? [],
+        batches: r.batches.get(k) ?? [],
+        orders: r.orders.get(k) ?? [],
+        incomingTransfers: r.incomingTransfers.get(k) ?? [],
+        leadTimeDays: r.leadByMedicine.get(medicine.id) ?? null,
         inventoryUpdatedAt: facility.inventoryUpdatedAt,
         policy,
       });
@@ -302,16 +342,17 @@ export async function loadNetworkSnapshot(
     }
   }
   return {
-    workspace: options.workspace,
-    asOf,
-    generatedAt: now,
+    workspace: r.workspace,
+    asOf: r.asOf,
+    generatedAt: r.now,
     policyVersion: policy.version,
-    facilities,
-    medicines,
+    facilities: r.facilities,
+    medicines: r.medicines,
     pairs,
-    batches,
-    routes,
-    suppliers,
-    requestedUnits,
+    batches: r.batches,
+    routes: r.routes,
+    suppliers: r.suppliers,
+    requestedUnits: r.requestedUnits,
+    records: r,
   };
 }
