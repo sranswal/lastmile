@@ -13,6 +13,8 @@ export interface GeminiConfig {
 }
 
 export function geminiConfig(env: NodeJS.ProcessEnv = process.env): GeminiConfig | null {
+  // GEMINI_ENABLED=false turns the provider off even when credentials are present (used by browser tests).
+  if (env.GEMINI_ENABLED?.trim().toLowerCase() === "false") return null;
   const apiKey = env.GEMINI_API_KEY?.trim();
   const model = env.GEMINI_MODEL?.trim();
   if (!apiKey || !model) return null;

@@ -128,6 +128,7 @@ Environment variables (see `.env.example`):
 | `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`                          | Real project | Server-only service account credentials                              |
 | `LASTMILE_SECURE_COOKIES`                                                | Optional     | `false` only for plain-http local development                        |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`                                         | Optional     | Server-only Gemini configuration; no default model                   |
+| `GEMINI_ENABLED`                                                         | Optional     | `false` turns Gemini off even when it is configured                  |
 
 The application refuses mixed configurations: the emulator works only with a `demo-` project id, and a real project id refuses emulator hosts.
 
@@ -207,7 +208,7 @@ pnpm test:integration    # real PostgreSQL: inventory invariants, concurrency, t
 pnpm test:e2e            # builds the app, starts the Auth Emulator, seeds the test database, runs Playwright
 ```
 
-Integration and browser tests rebuild the database named in `TEST_DATABASE_URL`, which must end in `_test`, and never touch `DATABASE_URL`.
+Integration and browser tests rebuild the database named in `TEST_DATABASE_URL`, which must end in `_test`, and never touch `DATABASE_URL`. Browser tests always use the Auth Emulator with a `demo-` project, never call Gemini, and build into `.next-e2e`, whatever your `.env` contains, so a real Firebase or Gemini configuration is never used by tests.
 
 ## Production build
 

@@ -27,6 +27,7 @@ node_modules/
 
 # build output and caches
 .next/
+.next-e2e/
 out/
 dist/
 build/

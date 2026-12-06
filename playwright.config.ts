@@ -3,6 +3,25 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
+/*
+ * Browser tests always use the Firebase Auth Emulator with a demo- project and never call Gemini,
+ * whatever the local .env contains. These values are set on the test process (global setup creates
+ * emulator accounts) and passed to the build and server. Non-empty values take precedence over .env.
+ */
+const E2E_ENV = {
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: "demo-lastmile",
+  NEXT_PUBLIC_FIREBASE_API_KEY: "emulator-only",
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: "demo-lastmile.firebaseapp.com",
+  NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
+  FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099",
+  FIREBASE_CLIENT_EMAIL: "unused-in-emulator-mode",
+  FIREBASE_PRIVATE_KEY: "unused-in-emulator-mode",
+  GEMINI_ENABLED: "false",
+  LASTMILE_SECURE_COOKIES: "false",
+  NEXT_DIST_DIR: ".next-e2e",
+};
+Object.assign(process.env, E2E_ENV);
+
 export default defineConfig({
   testDir: "./tests/e2e",
   globalSetup: "./tests/e2e/global-setup.ts",
@@ -26,7 +45,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 240_000,
       // The browser tests run against the isolated, freshly seeded test database, never the development one.
-      env: { DATABASE_URL: process.env.TEST_DATABASE_URL ?? "", LASTMILE_SECURE_COOKIES: "false" },
+      env: { ...E2E_ENV, DATABASE_URL: process.env.TEST_DATABASE_URL ?? "" },
     },
   ],
 });
