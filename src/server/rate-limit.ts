@@ -26,9 +26,12 @@ export function allow(key: string, max: number, windowMs: number, now = Date.now
 export const GUEST_LIMITS = {
   /** New guest sessions per client address per hour. */
   sessionsPerHour: 10,
-  /** Guest scenario runs per guest per 10 minutes, and across all guests per minute. */
+  /**
+   * Guest scenario runs per guest per 10 minutes, and across all guests per minute. A run blocks
+   * the server for about 3 s of one vCPU, so 6 a minute keeps guest scenarios near 30% of an instance.
+   */
   scenariosPer10Min: 5,
-  scenariosPerMinuteAllGuests: 20,
+  scenariosPerMinuteAllGuests: 6,
   /** Guest questions per guest per minute. Guests never reach Gemini. */
   questionsPerMinute: 10,
   /** Upper bounds for a guest scenario. */

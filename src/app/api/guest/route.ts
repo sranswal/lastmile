@@ -17,7 +17,8 @@ export async function POST() {
   const secret = guestSecret();
   if (!secret) return back("/sign-in?guest=unavailable");
   const h = await headers();
-  const address = (h.get("x-forwarded-for") ?? "").split(",")[0]!.trim() || "local";
+  // Earlier X-Forwarded-For entries are client-supplied; Cloud Run appends the caller's address last.
+  const address = (h.get("x-forwarded-for") ?? "").split(",").at(-1)!.trim() || "local";
   if (!allow(`guest-session:${address}`, GUEST_LIMITS.sessionsPerHour, 3_600_000))
     return back("/sign-in?guest=busy");
   const store = await cookies();
