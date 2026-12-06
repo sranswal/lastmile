@@ -7,6 +7,7 @@ import { MetricCard } from "@/components/ui/metric-card";
 import { DataStateTag } from "@/components/ui/data-state-tag";
 import { DeadlineBadge, RiskBadge } from "@/components/ui/risk-badges";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { backtestDemand } from "@/domain/backtest";
 import { DEFAULT_POLICY } from "@/domain/policy";
 import { addDays } from "@/lib/dates";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDays, fmtDec, fmtInt } from "@/lib/format";
@@ -55,6 +56,11 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
     ? (await listTransfers(getPool(), snapshot.workspace)).filter((t) => transferIds.has(t.id))
     : [];
   const days = Array.from({ length: 60 }, (_, i) => addDays(snapshot.asOf, i - 60));
+  const backtest = backtestDemand(
+    snapshot.records.observations.get(`${pair.facility.id}|${pair.medicine.id}`) ?? [],
+    snapshot.asOf,
+    DEFAULT_POLICY,
+  );
 
   return (
     <>
@@ -355,6 +361,11 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
         </h2>
         <ul className="list-disc space-y-1 pl-5 text-slate-600">
           <li>{a.demand.method}.</li>
+          <li>
+            {backtest.origins === 0
+              ? "Backtest: not enough fully observed history to test the estimate."
+              : `Backtest over the last 28 days (${backtest.origins} forecast origins, ${backtest.windowDays}-day windows, ${backtest.skipped} skipped for stockout or missing days): mean absolute error ${fmtDec(backtest.mae!)} ${unit}s per window, ${backtest.wape === null ? "WAPE not defined (no demand)" : `WAPE ${(backtest.wape * 100).toFixed(1)}%`}, bias ${backtest.bias! >= 0 ? "+" : ""}${fmtDec(backtest.bias!)}. This describes past fit on this facility's history, not future accuracy.`}
+          </li>
           <li>
             {a.demand.observedDays} observed days, {a.demand.censoredDays} stockout-censored,{" "}
             {a.demand.missingDays} with no record.

@@ -222,7 +222,7 @@ A `Dockerfile` is included. `NEXT_PUBLIC_*` values are compiled into the browser
 
 - The bundled data is simulated. LASTMILE is not connected to any real facility's inventory.
 - Policy thresholds, criticality tiers, the security score, and expiry rules are simulated defaults that need operational and pharmaceutical validation.
-- Forecasts use a transparent baseline method. Day-of-week effects, intermittent-demand methods, and backtested model selection are not implemented, and no forecast accuracy is claimed.
+- Forecasts use a transparent baseline method. Each forecast page shows a rolling-origin backtest of past fit (mean absolute error, WAPE, and bias over 7-day windows, skipping windows with stockout or missing days). Day-of-week effects, intermittent-demand methods, and backtest-driven model selection are not implemented, and no future accuracy is claimed.
 - Redistribution uses a heuristic, not a proven-optimal solver.
 - Travel times, transport costs, and supplier lead times are estimates from the records, not live tracking.
 - Briefings are generated on request. There is no background monitoring or scheduled job.
