@@ -30,6 +30,26 @@ export default async function SignInPage({
         </p>
       ) : null}
       <SignInForm />
+      {exploreOpen ? (
+        <form
+          action="/api/guest"
+          method="post"
+          className="mt-5 rounded-panel border border-forest-100 bg-forest-100/40 p-4"
+        >
+          <h2 className="font-display text-base font-semibold text-forest-900">New to LASTMILE?</h2>
+          <p className="mt-1 text-xs text-slate-600">
+            Explore a simulated district network without an account: forecasts, transfer plans,
+            expiry rescue, procurement, and scenarios. Read only, nothing is saved, and the session
+            ends after two hours.
+          </p>
+          <button
+            type="submit"
+            className="mt-3 w-full rounded-control border border-forest-900 bg-white px-4 py-2 text-sm font-semibold text-forest-900 hover:bg-forest-100"
+          >
+            Explore LASTMILE
+          </button>
+        </form>
+      ) : null}
       <div className="mt-5 space-y-2 border-t border-line pt-4 text-xs text-slate-600">
         <p>
           <span className="font-semibold text-forest-900">Access is by invitation.</span> An
@@ -42,22 +62,6 @@ export default async function SignInPage({
           simulated network for learning and testing, kept fully separate.
         </p>
       </div>
-      {exploreOpen ? (
-        <form action="/api/guest" method="post" className="mt-5 border-t border-line pt-4">
-          <h2 className="font-display text-base font-semibold text-forest-900">New to LASTMILE?</h2>
-          <p className="mt-1 text-xs text-slate-600">
-            Explore a simulated district network without an account: forecasts, transfer plans,
-            expiry rescue, procurement, and scenarios. Read only, nothing is saved, and the session
-            ends after two hours.
-          </p>
-          <button
-            type="submit"
-            className="mt-3 w-full rounded-control border border-forest-900 px-4 py-2 text-sm font-semibold text-forest-900 hover:bg-forest-100"
-          >
-            Explore LASTMILE
-          </button>
-        </form>
-      ) : null}
     </AuthFrame>
   );
 }

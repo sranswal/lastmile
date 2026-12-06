@@ -36,7 +36,8 @@ export function AuthFrame({ title, children }: { title: string; children: React.
           LAST<span className="text-mint-500">MILE</span>
         </p>
         <p className="mt-1 text-sm text-forest-100">Predictive Medicine Security Network</p>
-        <p className="mt-6 max-w-lg text-lg font-semibold leading-snug">
+        <p className="mt-4 font-display text-xl font-bold text-mint-400">Medicine without gaps.</p>
+        <p className="mt-4 max-w-lg text-lg font-semibold leading-snug">
           Medicine supply intelligence for health networks: keep essential medicines available at
           every facility, not just on average.
         </p>
