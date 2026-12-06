@@ -38,7 +38,9 @@ test("an administrator invites a new member who signs in with that verified emai
   await reuse.getByLabel("Email").fill(email);
   await reuse.getByLabel("Password").fill(DEMO_PASSWORD);
   await reuse.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(reuse.getByRole("alert").filter({ hasText: /invitation/ })).toContainText(/expired, was already used, or was revoked/);
+  await expect(reuse.getByRole("alert").filter({ hasText: /invitation/ })).toContainText(
+    /expired, was already used, or was revoked/,
+  );
   await ctx.close();
   await again.close();
 });
