@@ -54,10 +54,10 @@ export const PAIR_PROFILES: Record<string, PairProfile> = {
     po: null,
   },
   // Oxytocin holders with limited headroom beyond their own needs.
-  "SIM-DH:OXY": { targetCoverDays: 44, po: null },
-  "SIM-HUB:OXY": { targetCoverDays: 40, po: null },
-  "SIM-SDH1:OXY": { targetCoverDays: 52, po: null },
-  "SIM-SDH2:OXY": { targetCoverDays: 50, po: null },
+  "SIM-DH:OXY": { targetCoverDays: 38, po: null },
+  "SIM-HUB:OXY": { targetCoverDays: 35, po: null },
+  "SIM-SDH1:OXY": { targetCoverDays: 40, po: null },
+  "SIM-SDH2:OXY": { targetCoverDays: 38, po: null },
 
   // Birchwood PHC: a supply gap in the history left it without paracetamol for about two weeks.
   "SIM-PHC2:PCM": {

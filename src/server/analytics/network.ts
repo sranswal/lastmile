@@ -7,6 +7,7 @@ import {
 } from "../../domain/assess";
 import type { Observation } from "../../domain/demand";
 import { DEFAULT_POLICY, type Policy, type Tier } from "../../domain/policy";
+import type { RouteRecord } from "../../domain/redistribution";
 import { addDays, todayUtc } from "../../lib/dates";
 
 export interface FacilityInfo {
@@ -45,6 +46,9 @@ export interface NetworkSnapshot {
   facilities: FacilityInfo[];
   medicines: MedicineInfo[];
   pairs: PairAssessment[];
+  /** Batch records keyed by acilityId|medicineId. Server-side only. */
+  batches: Map<string, BatchRecord[]>;
+  routes: RouteRecord[];
 }
 
 /**
@@ -110,6 +114,8 @@ export async function loadNetworkSnapshot(
 
   const batchRows = await pool.query<{
     id: number;
+    batch_number: string;
+    unit_cost: number | null;
     facility_id: string;
     medicine_id: string;
     expiry_date: string;
@@ -118,10 +124,32 @@ export async function loadNetworkSnapshot(
     reserved: number;
     quarantined: number;
   }>(
-    `SELECT id, facility_id, medicine_id, expiry_date, status, on_hand, reserved, quarantined
+    `SELECT id, facility_id, medicine_id, batch_number, unit_cost::float8 AS unit_cost, expiry_date, status, on_hand, reserved, quarantined
        FROM inventory_batch WHERE facility_id = ANY($1::uuid[])`,
     [facilityIds],
   );
+  const routeRows = await pool.query<{
+    from_facility_id: string;
+    to_facility_id: string;
+    travel_hours: string;
+    transport_cost: string;
+    cold_chain_capable: boolean;
+    available: boolean;
+    disruption_note: string | null;
+  }>(
+    `SELECT from_facility_id, to_facility_id, travel_hours, transport_cost, cold_chain_capable, available, disruption_note
+       FROM route WHERE from_facility_id = ANY($1::uuid[]) AND to_facility_id = ANY($1::uuid[])`,
+    [facilityIds],
+  );
+  const routes: RouteRecord[] = routeRows.rows.map((r) => ({
+    fromFacilityId: r.from_facility_id,
+    toFacilityId: r.to_facility_id,
+    hours: Number(r.travel_hours),
+    cost: Number(r.transport_cost),
+    coldChain: r.cold_chain_capable,
+    available: r.available,
+    note: r.disruption_note,
+  }));
   const consumptionRows = await pool.query<{
     facility_id: string;
     medicine_id: string;
@@ -156,6 +184,8 @@ export async function loadNetworkSnapshot(
     const k = key(b.facility_id, b.medicine_id);
     (batches.get(k) ?? batches.set(k, []).get(k)!).push({
       id: b.id,
+      batchNumber: b.batch_number,
+      unitCost: b.unit_cost,
       expiryDate: b.expiry_date,
       status: b.status,
       onHand: b.on_hand,
@@ -210,5 +240,7 @@ export async function loadNetworkSnapshot(
     facilities,
     medicines,
     pairs,
+    batches,
+    routes,
   };
 }

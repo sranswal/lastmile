@@ -9,6 +9,8 @@ export interface ProjectionBatch {
 }
 
 export interface ProjectionSupply {
+  /** Optional identifier so a supply's own expiry loss can be told apart. */
+  id?: string;
   quantity: number;
   /** Whole days after the as-of date on which the units become usable (0 = start of as-of day). */
   arrivalDay: number;
@@ -71,7 +73,7 @@ export function projectInventory(args: {
     for (const s of args.supplies) {
       if (s.arrivalDay === d && s.quantity > 0) {
         live.push({
-          id: `supply-${d}-${live.length}`,
+          id: s.id ?? `supply-${d}-${live.length}`,
           expiryDate: s.expiryDate ?? FAR_FUTURE,
           units: s.quantity,
         });

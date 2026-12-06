@@ -1,0 +1,895 @@
+import { addDays, diffDays } from "../lib/dates";
+import type { Assessment, BatchRecord } from "./assess";
+import { interventionDeadline, type Deadline } from "./deadline";
+import type { Policy, Tier } from "./policy";
+import { priorityWeight, type Priority } from "./priority";
+import { projectInventory, type ProjectionResult, type ProjectionSupply } from "./projection";
+
+/*
+ * Constraint-aware redistribution.
+ *
+ * Method: a deterministic, priority-ordered greedy heuristic. It is NOT an optimizer and makes no
+ * claim of global optimality. Every proposal passes the same constraint checks (assessTransfer)
+ * that are used to size it, so nothing is presented that the checks reject.
+ *
+ * Proposed transfers are never counted as supply anywhere else: a proposal only becomes supply
+ * once it is approved and reserved.
+ */
+
+export interface RouteRecord {
+  fromFacilityId: string;
+  toFacilityId: string;
+  hours: number;
+  cost: number;
+  coldChain: boolean;
+  available: boolean;
+  note: string | null;
+}
+
+export interface MedicineRef {
+  id: string;
+  code: string;
+  name: string;
+  substance: string;
+  strength: string;
+  form: string;
+  unit: string;
+  tier: Tier;
+  storage: "ambient" | "cold_chain";
+}
+
+export interface FacilityRef {
+  id: string;
+  code: string;
+  name: string;
+}
+
+/** One facility's position for one medicine. */
+export interface Party {
+  facility: FacilityRef;
+  medicine: MedicineRef;
+  assessment: Assessment;
+  batches: BatchRecord[];
+}
+
+export interface PlanInput {
+  asOf: string;
+  now: Date;
+  policy: Policy;
+  parties: Party[];
+  routes: RouteRecord[];
+}
+
+export type RejectionCode =
+  | "donor_demand_unknown"
+  | "donor_inventory_stale"
+  | "donor_no_stock"
+  | "donor_safety_stock"
+  | "no_route"
+  | "route_unavailable"
+  | "cold_chain_unsupported"
+  | "arrives_beyond_horizon"
+  | "no_eligible_batch"
+  | "recipient_cannot_consume_before_expiry"
+  | "no_benefit"
+  | "incompatible_formulation";
+
+export interface Check {
+  id: string;
+  label: string;
+  passed: boolean;
+  /** A failed hard check blocks the proposal. A failed advisory check is shown but does not. */
+  hard: boolean;
+  detail: string;
+}
+
+export interface TransferLine {
+  batchId: number;
+  batchNumber: string | null;
+  expiryDate: string;
+  quantity: number;
+}
+
+export type Outcome =
+  "prevents_stockout" | "delays_stockout" | "reduces_shortfall" | "restores_safety_stock";
+
+export interface ProjectionSummary {
+  /** Day offset of the stockout, or null when none occurs within the horizon. */
+  stockoutDay: number | null;
+  unmetUnits: number;
+  minBalance: number;
+  endBalances: number[];
+}
+
+export interface TransferProposal {
+  id: string;
+  medicine: MedicineRef;
+  donor: FacilityRef;
+  recipient: FacilityRef;
+  lines: TransferLine[];
+  quantity: number;
+  route: { hours: number; cost: number; note: string | null };
+  timing: {
+    approvalHours: number;
+    dispatchPrepHours: number;
+    transitHours: number;
+    totalHours: number;
+    arrivalAt: Date;
+    deadline: Deadline;
+  };
+  outcome: Outcome;
+  /** True only when the pessimistic projection shows no stockout within the horizon after this transfer. */
+  preventsStockout: boolean;
+  recipientBefore: { expected: ProjectionSummary; pessimistic: ProjectionSummary };
+  recipientAfter: { expected: ProjectionSummary; pessimistic: ProjectionSummary };
+  donorBefore: ProjectionSummary & { safetyStock: number };
+  donorAfter: ProjectionSummary & { safetyStock: number };
+  checks: Check[];
+  rationale: string[];
+  estimatedCost: { transport: number; stockValue: number | null };
+}
+
+export interface DonorDecision {
+  donor: FacilityRef;
+  status: "selected" | "alternative" | "rejected";
+  code: RejectionCode | "selected" | "not_needed";
+  detail: string;
+  /** Units the donor could contribute, when it was feasible. */
+  feasibleUnits?: number;
+}
+
+export interface RecipientPlan {
+  recipient: FacilityRef;
+  medicine: MedicineRef;
+  priority: Priority;
+  needUnits: number;
+  proposals: TransferProposal[];
+  decisions: DonorDecision[];
+  residual: {
+    needUnits: number;
+    expected: ProjectionSummary;
+    pessimistic: ProjectionSummary;
+  };
+  /** Present when the stockout cannot be prevented by any feasible transfer. */
+  limitation: string | null;
+}
+
+export interface RedistributionPlan {
+  policyVersion: string;
+  asOf: string;
+  solver: { method: string; status: "heuristic"; note: string };
+  recipients: RecipientPlan[];
+}
+
+const HOURS = 24;
+
+interface Ctx {
+  asOf: string;
+  now: Date;
+  policy: Policy;
+  nowOffsetHours: number;
+}
+
+type Removals = Map<number, number>;
+
+function usableUnits(b: BatchRecord): number {
+  return b.status === "active" ? Math.max(0, b.onHand - b.reserved - b.quarantined) : 0;
+}
+
+function project(
+  ctx: Ctx,
+  party: Party,
+  opts: {
+    pessimistic: boolean;
+    removals?: Removals;
+    extraSupplies?: ProjectionSupply[];
+    horizonDays?: number;
+  },
+): ProjectionResult {
+  const a = party.assessment;
+  const lambda = a.demand.dailyDemand ?? 0;
+  const sigma = a.demand.dailyStdDev ?? 0;
+  const z = ctx.policy.pessimisticZ;
+  return projectInventory({
+    asOf: ctx.asOf,
+    batches: party.batches
+      .filter((b) => b.status === "active")
+      .map((b) => ({
+        id: b.id,
+        expiryDate: b.expiryDate,
+        units: Math.max(0, usableUnits(b) - (opts.removals?.get(b.id) ?? 0)),
+      })),
+    supplies: [
+      ...a.incoming.counted.map((c) => ({ quantity: c.quantity, arrivalDay: c.arrivalDay })),
+      ...(opts.extraSupplies ?? []),
+    ],
+    cumulativeDemand: opts.pessimistic
+      ? (t) => lambda * t + z * sigma * Math.sqrt(t)
+      : (t) => lambda * t,
+    horizonDays: opts.horizonDays ?? ctx.policy.horizonDays,
+    elapsedDays: a.freshness.rolledForwardDays,
+  });
+}
+
+function summarize(r: ProjectionResult): ProjectionSummary {
+  return {
+    stockoutDay: r.stockoutDay === null ? null : Math.max(0, r.stockoutDay),
+    unmetUnits: r.unmetUnits,
+    minBalance: r.endBalances.length ? Math.min(...r.endBalances) : 0,
+    endBalances: r.endBalances,
+  };
+}
+
+/** Units a recipient needs, beyond what it holds and has confirmed, to cover the horizon plus safety stock. */
+export function recipientNeed(a: Assessment, policy: Policy): number {
+  if (a.demand.dailyDemand === null || a.safetyStock === null) return 0;
+  const need =
+    a.demand.dailyDemand * policy.horizonDays +
+    a.safetyStock +
+    (a.expiryLossUnits ?? 0) -
+    a.stock.usable -
+    a.incoming.countedUnits;
+  return Math.max(0, Math.ceil(need));
+}
+
+function hoursToStockout(ctx: Ctx, a: Assessment): number | null {
+  return a.pessimisticStockoutInDays === null
+    ? null
+    : Math.max(0, a.pessimisticStockoutInDays * HOURS - ctx.nowOffsetHours);
+}
+
+function findRoute(routes: RouteRecord[], from: string, to: string): RouteRecord | undefined {
+  return routes.find((r) => r.fromFacilityId === from && r.toFacilityId === to);
+}
+
+interface Transfer {
+  donor: Party;
+  recipient: Party;
+  route: RouteRecord;
+  lines: TransferLine[];
+  arrivalDay: number;
+  arrivalDate: string;
+  totalHours: number;
+}
+
+function transferSupplies(ctx: Ctx, t: Pick<Transfer, "lines" | "arrivalDay">): ProjectionSupply[] {
+  return t.lines.map((l) => ({
+    id: `xfer-${l.batchId}`,
+    quantity: l.quantity,
+    arrivalDay: t.arrivalDay,
+    expiryDate: addDays(l.expiryDate, -ctx.policy.expiryBufferDays),
+  }));
+}
+
+/**
+ * The single place where a transfer is checked against the constraints. Used both to size a
+ * proposal and to describe it, so a proposal can never carry a check that sizing ignored.
+ */
+export function assessTransfer(
+  ctx: Ctx,
+  t: Transfer,
+  donorRemovals: Removals,
+  recipientExtras: ProjectionSupply[],
+) {
+  const { donor, recipient, route, lines } = t;
+  const donorA = donor.assessment;
+  const checks: Check[] = [];
+
+  checks.push({
+    id: "same_medicine",
+    label: "Same medicine, strength, form, and unit",
+    passed: donor.medicine.id === recipient.medicine.id,
+    hard: true,
+    detail: `${donor.medicine.name} ${donor.medicine.strength} (${donor.medicine.form}, ${donor.medicine.unit})`,
+  });
+
+  const batchById = new Map(donor.batches.map((b) => [b.id, b]));
+  const minLife = ctx.policy.minShelfLifeAtReceiptDays;
+  const badBatch = lines.find((l) => {
+    const b = batchById.get(l.batchId);
+    return !b || b.status !== "active" || b.expiryDate < addDays(t.arrivalDate, minLife);
+  });
+  checks.push({
+    id: "batch_eligibility",
+    label: "Batches active, unexpired, with enough shelf life on arrival",
+    passed: !badBatch,
+    hard: true,
+    detail: badBatch
+      ? `Batch ${badBatch.batchNumber ?? badBatch.batchId} is ineligible`
+      : `All batches are active and have at least ${minLife} days of shelf life on arrival (${t.arrivalDate})`,
+  });
+
+  const overDraw = lines.find((l) => {
+    const b = batchById.get(l.batchId);
+    return !b || l.quantity > usableUnits(b) - (donorRemovals.get(l.batchId) ?? 0);
+  });
+  checks.push({
+    id: "reservations_respected",
+    label: "Only unreserved, unquarantined units are taken",
+    passed: !overDraw,
+    hard: true,
+    detail: "Quantities come from units that are neither reserved for another transfer nor on hold",
+  });
+
+  checks.push({
+    id: "donor_inventory_current",
+    label: "Donor inventory report is current",
+    passed: donorA.freshness.state === "fresh",
+    hard: true,
+    detail: `Donor report is ${donorA.freshness.state}`,
+  });
+
+  const route_ok = route.available;
+  checks.push({
+    id: "route_available",
+    label: "Route is open",
+    passed: route_ok,
+    hard: true,
+    detail: route_ok
+      ? `${route.hours} h transit${route.note ? ` (${route.note})` : ""}`
+      : `Route closed: ${route.note ?? "unavailable"}`,
+  });
+  const coldOk = donor.medicine.storage !== "cold_chain" || route.coldChain;
+  checks.push({
+    id: "cold_chain",
+    label: "Storage requirements met in transit",
+    passed: coldOk,
+    hard: true,
+    detail:
+      donor.medicine.storage === "cold_chain"
+        ? route.coldChain
+          ? "Cold-chain capable route"
+          : "Route is not cold-chain capable"
+        : "Ambient storage",
+  });
+
+  const donorRemovalsAfter = new Map(donorRemovals);
+  for (const l of lines)
+    donorRemovalsAfter.set(l.batchId, (donorRemovalsAfter.get(l.batchId) ?? 0) + l.quantity);
+  const donorBefore = project(ctx, donor, { pessimistic: true, removals: donorRemovals });
+  const donorAfter = project(ctx, donor, { pessimistic: true, removals: donorRemovalsAfter });
+  const safety = donorA.safetyStock ?? 0;
+  const donorSafe =
+    donorAfter.stockoutDay === null && Math.min(...donorAfter.endBalances) >= safety;
+  checks.push({
+    id: "donor_safety_stock",
+    label: "Donor keeps its safety stock under pessimistic demand",
+    passed: donorSafe,
+    hard: true,
+    detail: `Lowest projected donor balance ${Math.round(Math.min(...donorAfter.endBalances))} vs safety stock ${Math.round(safety)}`,
+  });
+
+  const supplies = transferSupplies(ctx, t);
+  // Look past the planning horizon to each transferred batch's expiry, assuming demand continues at the expected rate.
+  const lastUse = Math.max(
+    0,
+    ...lines.map((l) => diffDays(ctx.asOf, addDays(l.expiryDate, -ctx.policy.expiryBufferDays))),
+  );
+  const recExpAfter = project(ctx, recipient, {
+    pessimistic: false,
+    extraSupplies: [...recipientExtras, ...supplies],
+    horizonDays: Math.max(ctx.policy.horizonDays, lastUse + 2),
+  });
+  const lost = recExpAfter.expiryLosses.filter((l) => String(l.batchId).startsWith("xfer-"));
+  checks.push({
+    id: "recipient_consumes_before_expiry",
+    label: "Recipient can use the units before they expire",
+    passed: lost.length === 0,
+    hard: true,
+    detail:
+      lost.length === 0
+        ? `Projected FEFO use completes at least ${ctx.policy.expiryBufferDays} days before expiry`
+        : `${Math.round(lost.reduce((s, l) => s + l.units, 0))} units would expire unused`,
+  });
+
+  checks.push({
+    id: "recipient_inventory_current",
+    label: "Recipient inventory report is current",
+    passed: recipient.assessment.freshness.state === "fresh",
+    hard: false,
+    detail:
+      recipient.assessment.freshness.state === "fresh"
+        ? "Recipient report is current"
+        : "Recipient's inventory report is stale: its true need may differ from this estimate. Confirm stock before dispatch.",
+  });
+
+  const hardPass = checks.every((c) => !c.hard || c.passed);
+  return { checks, hardPass, donorBefore, donorAfter, donorRemovalsAfter };
+}
+
+function allocateLines(
+  eligible: { batch: BatchRecord; units: number }[],
+  q: number,
+): TransferLine[] {
+  const lines: TransferLine[] = [];
+  let left = q;
+  for (const { batch, units } of eligible) {
+    if (left <= 0) break;
+    const take = Math.min(units, left);
+    if (take > 0)
+      lines.push({
+        batchId: batch.id,
+        batchNumber: batch.batchNumber ?? null,
+        expiryDate: batch.expiryDate,
+        quantity: take,
+      });
+    left -= take;
+  }
+  return lines;
+}
+
+type Evaluation =
+  | { ok: false; code: RejectionCode; detail: string }
+  | { ok: true; transfer: Transfer; quantity: number };
+
+function evaluateDonor(
+  ctx: Ctx,
+  donor: Party,
+  recipient: Party,
+  routes: RouteRecord[],
+  need: number,
+  donorRemovals: Removals,
+  recipientExtras: ProjectionSupply[],
+): Evaluation {
+  const p = ctx.policy;
+  if (donor.assessment.demand.dailyDemand === null) {
+    return {
+      ok: false,
+      code: "donor_demand_unknown",
+      detail:
+        "Donor demand cannot be estimated from its history, so its own needs cannot be protected.",
+    };
+  }
+  if (donor.assessment.freshness.state !== "fresh") {
+    return {
+      ok: false,
+      code: "donor_inventory_stale",
+      detail: "Donor's inventory report is stale; its stock cannot be relied on.",
+    };
+  }
+  const route = findRoute(routes, donor.facility.id, recipient.facility.id);
+  if (!route)
+    return {
+      ok: false,
+      code: "no_route",
+      detail: "No transport route exists between these facilities.",
+    };
+  if (!route.available)
+    return {
+      ok: false,
+      code: "route_unavailable",
+      detail: `Route closed: ${route.note ?? "unavailable"}.`,
+    };
+  if (donor.medicine.storage === "cold_chain" && !route.coldChain) {
+    return {
+      ok: false,
+      code: "cold_chain_unsupported",
+      detail: "This medicine needs cold-chain transport and the route does not provide it.",
+    };
+  }
+
+  const totalHours = p.approvalHours + p.dispatchPrepHours + route.hours;
+  const arrivalHoursFromAsOf = ctx.nowOffsetHours + totalHours;
+  const arrivalDay = Math.ceil(arrivalHoursFromAsOf / HOURS);
+  const arrivalDate = addDays(ctx.asOf, Math.floor(arrivalHoursFromAsOf / HOURS));
+  if (arrivalDay >= p.horizonDays) {
+    return {
+      ok: false,
+      code: "arrives_beyond_horizon",
+      detail: `Arrival would be after the ${p.horizonDays}-day planning horizon.`,
+    };
+  }
+
+  const stocked = donor.batches.filter((b) => usableUnits(b) - (donorRemovals.get(b.id) ?? 0) > 0);
+  if (stocked.length === 0)
+    return {
+      ok: false,
+      code: "donor_no_stock",
+      detail: "Donor has no usable, unreserved stock of this medicine.",
+    };
+  const eligible = stocked
+    .filter((b) => b.expiryDate >= addDays(arrivalDate, p.minShelfLifeAtReceiptDays))
+    .sort((a, b) =>
+      a.expiryDate < b.expiryDate ? -1 : a.expiryDate > b.expiryDate ? 1 : a.id - b.id,
+    )
+    .map((batch) => ({ batch, units: usableUnits(batch) - (donorRemovals.get(batch.id) ?? 0) }));
+  if (eligible.length === 0) {
+    return {
+      ok: false,
+      code: "no_eligible_batch",
+      detail: `No batch would have ${p.minShelfLifeAtReceiptDays} days of shelf life left on arrival.`,
+    };
+  }
+
+  const build = (q: number): Transfer => ({
+    donor,
+    recipient,
+    route,
+    lines: allocateLines(eligible, q),
+    arrivalDay,
+    arrivalDate,
+    totalHours,
+  });
+  const feasible = (q: number) =>
+    assessTransfer(ctx, build(q), donorRemovals, recipientExtras).hardPass;
+
+  let lo = 0;
+  let hi = Math.min(
+    need,
+    eligible.reduce((s, e) => s + e.units, 0),
+  );
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (feasible(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  if (lo === 0) {
+    const probe = assessTransfer(ctx, build(1), donorRemovals, recipientExtras);
+    const failed = probe.checks.find((c) => c.hard && !c.passed);
+    if (failed?.id === "donor_safety_stock") {
+      return {
+        ok: false,
+        code: "donor_safety_stock",
+        detail: `Donor has no surplus beyond its own projected needs and safety stock. ${failed.detail}.`,
+      };
+    }
+    if (failed?.id === "recipient_consumes_before_expiry") {
+      return { ok: false, code: "recipient_cannot_consume_before_expiry", detail: failed.detail };
+    }
+    return {
+      ok: false,
+      code: "donor_safety_stock",
+      detail: failed?.detail ?? "No transferable quantity satisfies the constraints.",
+    };
+  }
+  return { ok: true, transfer: build(lo), quantity: lo };
+}
+
+const OUTCOME_RANK: Record<Outcome, number> = {
+  prevents_stockout: 3,
+  delays_stockout: 2,
+  reduces_shortfall: 1,
+  restores_safety_stock: 1,
+};
+
+function classify(
+  before: ProjectionSummary,
+  after: ProjectionSummary,
+  safetyBefore: boolean,
+): Outcome | null {
+  if (before.stockoutDay !== null && after.stockoutDay === null) return "prevents_stockout";
+  if (
+    before.stockoutDay !== null &&
+    after.stockoutDay !== null &&
+    after.stockoutDay > before.stockoutDay + 1e-9
+  )
+    return "delays_stockout";
+  if (before.unmetUnits - after.unmetUnits > 1e-9) return "reduces_shortfall";
+  if (before.stockoutDay === null && safetyBefore) return "restores_safety_stock";
+  return null;
+}
+
+export function planRedistribution(input: PlanInput): RedistributionPlan {
+  const { policy, asOf, now } = input;
+  const nowOffsetHours = (now.getTime() - Date.parse(`${asOf}T00:00:00Z`)) / 3_600_000;
+  const ctx: Ctx = { asOf, now, policy, nowOffsetHours };
+
+  const byMedicine = new Map<string, Party[]>();
+  const bySubstance = new Map<string, Party[]>();
+  for (const party of input.parties) {
+    (
+      byMedicine.get(party.medicine.id) ??
+      byMedicine.set(party.medicine.id, []).get(party.medicine.id)!
+    ).push(party);
+    (
+      bySubstance.get(party.medicine.substance) ??
+      bySubstance.set(party.medicine.substance, []).get(party.medicine.substance)!
+    ).push(party);
+  }
+
+  const recipientsOut: RecipientPlan[] = [];
+
+  for (const [, group] of [...byMedicine.entries()].sort((a, b) =>
+    a[1][0]!.medicine.code.localeCompare(b[1][0]!.medicine.code),
+  )) {
+    const removals = new Map<string, Removals>(); // per donor facility
+    const removalsFor = (facilityId: string) =>
+      removals.get(facilityId) ?? removals.set(facilityId, new Map()).get(facilityId)!;
+
+    const candidates = group
+      // Only a predicted stockout justifies moving stock. A safety-stock dip alone is a procurement matter.
+      .filter((p) => p.assessment.pessimisticStockoutInDays !== null)
+      .map((recipient) => {
+        const need = recipientNeed(recipient.assessment, policy);
+        const sources = group.filter(
+          (d) =>
+            d.facility.id !== recipient.facility.id &&
+            d.batches.some((b) => usableUnits(b) > 0) &&
+            findRoute(input.routes, d.facility.id, recipient.facility.id)?.available,
+        );
+        const best = sources.length
+          ? Math.min(
+              ...sources.map(
+                (d) => findRoute(input.routes, d.facility.id, recipient.facility.id)!.hours,
+              ),
+            )
+          : null;
+        const priority = priorityWeight(
+          {
+            tier: recipient.medicine.tier,
+            pessimisticStockoutInDays: recipient.assessment.pessimisticStockoutInDays,
+            feasibleSources: sources.length,
+            bestTransitHours: best,
+          },
+          policy,
+        );
+        return { recipient, need, priority };
+      })
+      .filter((c) => c.need > 0)
+      .sort(
+        (a, b) =>
+          b.priority.weight - a.priority.weight ||
+          (a.recipient.assessment.pessimisticStockoutInDays ?? Infinity) -
+            (b.recipient.assessment.pessimisticStockoutInDays ?? Infinity) ||
+          a.recipient.facility.code.localeCompare(b.recipient.facility.code),
+      );
+
+    for (const { recipient, need, priority } of candidates) {
+      const a = recipient.assessment;
+      const extras: ProjectionSupply[] = [];
+      const proposals: TransferProposal[] = [];
+      const decisions = new Map<string, DonorDecision>();
+      const donors = group
+        .filter((d) => d.facility.id !== recipient.facility.id)
+        .sort((x, y) => x.facility.code.localeCompare(y.facility.code));
+      let remaining = need;
+      const stockoutHours = hoursToStockout(ctx, a);
+      const beforeExp = summarize(project(ctx, recipient, { pessimistic: false }));
+      const beforePess = summarize(project(ctx, recipient, { pessimistic: true }));
+      const safetyBreached = a.safetyStockBreachDay !== null;
+
+      for (let guard = 0; guard < donors.length && remaining > 0; guard++) {
+        const evaluated = donors
+          .filter((d) => !proposals.some((p) => p.donor.id === d.facility.id))
+          .map((donor) => ({
+            donor,
+            e: evaluateDonor(
+              ctx,
+              donor,
+              recipient,
+              input.routes,
+              remaining,
+              removalsFor(donor.facility.id),
+              extras,
+            ),
+          }));
+        for (const { donor, e } of evaluated) {
+          if (!e.ok)
+            decisions.set(donor.facility.id, {
+              donor: donor.facility,
+              status: "rejected",
+              code: e.code,
+              detail: e.detail,
+            });
+        }
+        const options = evaluated
+          .filter((x): x is { donor: Party; e: Extract<Evaluation, { ok: true }> } => x.e.ok)
+          .map((x) => {
+            const t = x.e.transfer;
+            const pessAfter = summarize(
+              project(ctx, recipient, {
+                pessimistic: true,
+                extraSupplies: [...extras, ...transferSupplies(ctx, t)],
+              }),
+            );
+            const outcome = classify(beforePess, pessAfter, safetyBreached);
+            return { ...x, outcome, pessAfter };
+          });
+        const useful = options.filter((o) => o.outcome !== null);
+        for (const o of options.filter((o) => o.outcome === null)) {
+          decisions.set(o.donor.facility.id, {
+            donor: o.donor.facility,
+            status: "rejected",
+            code: "no_benefit",
+            detail:
+              "A feasible transfer would arrive too late or too small to change the recipient's projected shortfall.",
+          });
+        }
+        if (useful.length === 0) break;
+        useful.sort(
+          (x, y) =>
+            OUTCOME_RANK[y.outcome!] - OUTCOME_RANK[x.outcome!] ||
+            x.e.transfer.totalHours - y.e.transfer.totalHours ||
+            x.e.transfer.route.cost - y.e.transfer.route.cost ||
+            x.donor.facility.code.localeCompare(y.donor.facility.code),
+        );
+        const chosen = useful[0]!;
+        const t = chosen.e.transfer;
+        const qty = chosen.e.quantity;
+
+        const donorRem = removalsFor(t.donor.facility.id);
+        const checked = assessTransfer(ctx, t, donorRem, extras);
+        const supplies = transferSupplies(ctx, t);
+        const afterExp = summarize(
+          project(ctx, recipient, { pessimistic: false, extraSupplies: [...extras, ...supplies] }),
+        );
+        const afterPess = chosen.pessAfter;
+        const deadline = interventionDeadline(
+          {
+            hoursToPessimisticStockout: stockoutHours,
+            approvalHours: policy.approvalHours,
+            dispatchPrepHours: policy.dispatchPrepHours,
+            deliveryHours: t.route.hours,
+            bufferHours: policy.tiers[recipient.medicine.tier].bufferHours,
+          },
+          policy,
+        );
+        const arrivesInTime = stockoutHours === null || t.totalHours <= stockoutHours;
+        const outcome = chosen.outcome!;
+        const donorSummary = (r: ProjectionResult) => ({
+          ...summarize(r),
+          safetyStock: t.donor.assessment.safetyStock ?? 0,
+        });
+        const unit = recipient.medicine.unit;
+        const rationale: string[] = [
+          `${t.donor.facility.name} can release ${qty} ${unit}s and still hold its safety stock under pessimistic demand.`,
+          `Selected after comparing ${donors.length} potential donors by outcome, arrival time, transport cost, then facility code.`,
+          outcome === "prevents_stockout"
+            ? `Arrives in about ${t.totalHours.toFixed(1)} h, before the pessimistic stockout${stockoutHours === null ? "" : ` in ${stockoutHours.toFixed(1)} h`}.`
+            : outcome === "delays_stockout"
+              ? "Delays the stockout but does not remove it within the horizon."
+              : outcome === "reduces_shortfall"
+                ? `Arrives after the projected stockout (${stockoutHours === null ? "n/a" : `${stockoutHours.toFixed(1)} h`}). It reduces the shortfall but does not prevent the stockout.`
+                : "Restores the recipient's safety stock.",
+        ];
+        if (!arrivesInTime && outcome !== "reduces_shortfall")
+          rationale.push(
+            "Timing is tight: arrival is later than the pessimistic stockout estimate.",
+          );
+        const unitCost =
+          t.donor.batches.find((b) => b.id === t.lines[0]?.batchId)?.unitCost ?? null;
+        const proposal: TransferProposal = {
+          id: `${asOf}:${t.donor.facility.code}>${recipient.facility.code}:${recipient.medicine.code}:${proposals.length + 1}`,
+          medicine: recipient.medicine,
+          donor: t.donor.facility,
+          recipient: recipient.facility,
+          lines: t.lines,
+          quantity: qty,
+          route: { hours: t.route.hours, cost: t.route.cost, note: t.route.note },
+          timing: {
+            approvalHours: policy.approvalHours,
+            dispatchPrepHours: policy.dispatchPrepHours,
+            transitHours: t.route.hours,
+            totalHours: t.totalHours,
+            arrivalAt: new Date(now.getTime() + t.totalHours * 3_600_000),
+            deadline,
+          },
+          outcome,
+          preventsStockout: outcome === "prevents_stockout",
+          recipientBefore: { expected: beforeExp, pessimistic: beforePess },
+          recipientAfter: { expected: afterExp, pessimistic: afterPess },
+          donorBefore: donorSummary(checked.donorBefore),
+          donorAfter: donorSummary(checked.donorAfter),
+          checks: [
+            ...checked.checks,
+            {
+              id: "timing",
+              label: "Arrives before the pessimistic stockout",
+              passed: arrivesInTime,
+              hard: false,
+              detail:
+                stockoutHours === null
+                  ? "No stockout projected within the horizon"
+                  : `Arrival in ${t.totalHours.toFixed(1)} h vs pessimistic stockout in ${stockoutHours.toFixed(1)} h`,
+            },
+          ],
+          rationale,
+          estimatedCost: {
+            transport: t.route.cost,
+            stockValue: unitCost === null ? null : unitCost * qty,
+          },
+        };
+        proposals.push(proposal);
+        for (const l of t.lines)
+          donorRem.set(l.batchId, (donorRem.get(l.batchId) ?? 0) + l.quantity);
+        extras.push(...supplies);
+        remaining -= qty;
+        decisions.set(t.donor.facility.id, {
+          donor: t.donor.facility,
+          status: "selected",
+          code: "selected",
+          detail: `${qty} ${unit}s, ${outcome.replace(/_/g, " ")}`,
+          feasibleUnits: qty,
+        });
+        for (const o of useful.slice(1)) {
+          if (
+            !decisions.has(o.donor.facility.id) ||
+            decisions.get(o.donor.facility.id)!.status !== "selected"
+          ) {
+            decisions.set(o.donor.facility.id, {
+              donor: o.donor.facility,
+              status: "alternative",
+              code: "not_needed",
+              detail: `Feasible (up to ${o.e.quantity} ${unit}s) but ranked lower on arrival time or cost.`,
+              feasibleUnits: o.e.quantity,
+            });
+          }
+        }
+      }
+
+      for (const d of donors) {
+        if (!decisions.has(d.facility.id)) {
+          decisions.set(d.facility.id, {
+            donor: d.facility,
+            status: "rejected",
+            code: "no_benefit",
+            detail: "No transfer from this donor improves the projected shortfall.",
+          });
+        }
+      }
+      // Same active substance but a different form or strength: never interchangeable.
+      for (const other of bySubstance.get(recipient.medicine.substance) ?? []) {
+        if (
+          other.medicine.id === recipient.medicine.id ||
+          other.facility.id === recipient.facility.id
+        )
+          continue;
+        if (!other.batches.some((b) => usableUnits(b) > 0)) continue;
+        decisions.set(`${other.facility.id}:${other.medicine.id}`, {
+          donor: other.facility,
+          status: "rejected",
+          code: "incompatible_formulation",
+          detail: `${other.medicine.name} ${other.medicine.strength} (${other.medicine.form}) is not interchangeable with ${recipient.medicine.name} ${recipient.medicine.strength} (${recipient.medicine.form}).`,
+        });
+      }
+
+      const afterExp = summarize(
+        project(ctx, recipient, { pessimistic: false, extraSupplies: extras }),
+      );
+      const afterPess = summarize(
+        project(ctx, recipient, { pessimistic: true, extraSupplies: extras }),
+      );
+      let limitation: string | null = null;
+      if (afterPess.stockoutDay !== null) {
+        limitation =
+          proposals.length === 0
+            ? "No feasible transfer was found. The shortage remains and needs procurement or an emergency supply."
+            : `Even with these transfers, the pessimistic projection shows a stockout about ${afterPess.stockoutDay.toFixed(1)} days from today. ${
+                remaining > 0
+                  ? `${remaining} ${recipient.medicine.unit}s of the required quantity could not be sourced.`
+                  : proposals.some((p) => p.outcome === "reduces_shortfall")
+                    ? "At least one transfer arrives after the projected stockout, so it cannot prevent it."
+                    : "The transfers cover expected demand but not the pessimistic case; consider a larger quantity or procurement."
+              }`;
+      }
+
+      recipientsOut.push({
+        recipient: recipient.facility,
+        medicine: recipient.medicine,
+        priority,
+        needUnits: need,
+        proposals,
+        decisions: [...decisions.values()],
+        residual: { needUnits: Math.max(0, remaining), expected: afterExp, pessimistic: afterPess },
+        limitation,
+      });
+    }
+  }
+
+  recipientsOut.sort(
+    (x, y) =>
+      y.priority.weight - x.priority.weight ||
+      x.recipient.code.localeCompare(y.recipient.code) ||
+      x.medicine.code.localeCompare(y.medicine.code),
+  );
+  return {
+    policyVersion: policy.version,
+    asOf,
+    solver: {
+      method: "Priority-ordered greedy heuristic with constraint validation",
+      status: "heuristic",
+      note: "Not an optimizer: results are feasible and explainable but not proven optimal.",
+    },
+    recipients: recipientsOut,
+  };
+}

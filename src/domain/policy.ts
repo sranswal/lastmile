@@ -43,6 +43,18 @@ export interface Policy {
   soonWindowHours: number;
   /** Severity bands by days to pessimistic stockout (inclusive upper bounds). */
   severityDays: { critical: number; high: number; moderate: number };
+  /** Minimum remaining shelf life, in days, a transferred batch must have on arrival. */
+  minShelfLifeAtReceiptDays: number;
+  /** Days before expiry by which a recipient must have consumed a transferred batch. */
+  expiryBufferDays: number;
+  /** Weight of a medicine's criticality tier in allocation priority. */
+  criticalityWeight: Record<Tier, number>;
+  /** Upper bound of the accessibility uplift applied to allocation priority. */
+  accessUpliftMax: number;
+  /** Recipients with at most this many feasible supply routes get an accessibility uplift. */
+  limitedSourceCount: number;
+  /** Transit time above which a recipient's supply route counts as hard to reach. */
+  slowRouteHours: number;
 }
 
 export const DEFAULT_POLICY: Policy = {
@@ -67,4 +79,10 @@ export const DEFAULT_POLICY: Policy = {
   sufficientWindowHours: 72,
   soonWindowHours: 24,
   severityDays: { critical: 3, high: 7, moderate: 14 },
+  minShelfLifeAtReceiptDays: 14,
+  expiryBufferDays: 3,
+  criticalityWeight: { 1: 3, 2: 2, 3: 1 },
+  accessUpliftMax: 0.5,
+  limitedSourceCount: 1,
+  slowRouteHours: 6,
 };

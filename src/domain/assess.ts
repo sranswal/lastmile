@@ -6,6 +6,8 @@ import { projectInventory, type ProjectionBatch, type ProjectionSupply } from ".
 
 export interface BatchRecord {
   id: number;
+  batchNumber?: string;
+  unitCost?: number | null;
   expiryDate: string;
   status: "active" | "quarantined" | "recalled" | "damaged";
   onHand: number;
