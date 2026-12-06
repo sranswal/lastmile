@@ -5,6 +5,15 @@ import { recordAudit } from "../auth/audit";
 import { can, ForbiddenError, type Actor } from "../auth/permissions";
 import { adjustStock } from "../inventory/service";
 import { withTransaction } from "../inventory/tx";
+import { todayUtc } from "../../lib/dates";
+import { IMPORT_CONTRACTS, type ImportKind } from "./contracts";
+import {
+  applyMasterRows,
+  MASTER_KINDS,
+  validateMasterRows,
+  type MasterKind,
+  type MasterRow,
+} from "./master";
 
 /*
  * CSV imports. Two kinds:
@@ -15,14 +24,12 @@ import { withTransaction } from "../inventory/tx";
  * application, with idempotency keys derived from the file, so a retry cannot apply a row twice.
  */
 
-export type ImportKind = "consumption" | "stock_count";
+export type { ImportKind } from "./contracts";
+const isMaster = (k: ImportKind): k is MasterKind => (MASTER_KINDS as string[]).includes(k);
 
 export const IMPORT_LIMITS = { maxBytes: 1_000_000, maxRows: 20_000 };
 
-const HEADERS: Record<ImportKind, string[]> = {
-  consumption: ["facility_code", "medicine_code", "date", "quantity", "status"],
-  stock_count: ["facility_code", "medicine_code", "batch_number", "counted_on_hand"],
-};
+const header = (k: ImportKind) => IMPORT_CONTRACTS[k].columns.map((c) => c.name);
 
 export interface RowError {
   line: number;
@@ -76,9 +83,11 @@ export async function previewImport(
   } catch (e) {
     throw new ImportError(`The file could not be read as CSV: ${(e as Error).message}.`);
   }
-  const expected = HEADERS[input.kind];
-  const header = (table[0] ?? []).map((h) => h.trim().toLowerCase());
-  if (expected.some((h, i) => header[i] !== h))
+  if (isMaster(input.kind) && input.kind !== "opening_stock" && !can(actor, "network.manage"))
+    throw new ImportError("Only network administrators can import master data.");
+  const expected = header(input.kind);
+  const got = (table[0] ?? []).map((h) => h.trim().toLowerCase());
+  if (expected.some((h, i) => got[i] !== h))
     throw new ImportError(`The first row must be: ${expected.join(",")}`);
   const body = table.slice(1);
   if (body.length === 0) throw new ImportError("The file has no data rows.");
@@ -97,11 +106,14 @@ export async function previewImport(
     [actor.workspace],
   );
   const fByCode = new Map(facilities.rows.map((f) => [f.code, f.id]));
-  const medicines = await pool.query<{ id: string; code: string }>("SELECT id, code FROM medicine");
+  const medicines = await pool.query<{ id: string; code: string }>(
+    "SELECT id, code FROM medicine WHERE workspace = $1",
+    [actor.workspace],
+  );
   const mByCode = new Map(medicines.rows.map((m) => [m.code, m.id]));
 
-  const errors: RowError[] = [];
-  const rows: (ConsumptionRow | StockRow)[] = [];
+  let errors: RowError[] = [];
+  let rows: (ConsumptionRow | StockRow | MasterRow)[] = [];
   const seen = new Set<string>();
   const checkScope = (line: number, facilityId: string) => {
     if (!can(actor, "inventory.adjust", { facilityId })) {
@@ -111,7 +123,9 @@ export async function previewImport(
     return true;
   };
 
-  if (input.kind === "consumption") {
+  if (isMaster(input.kind)) {
+    ({ rows, errors } = await validateMasterRows(pool, actor, input.kind, body, input.asOf));
+  } else if (input.kind === "consumption") {
     const existing = await pool.query<{
       facility_id: string;
       medicine_id: string;
@@ -252,7 +266,7 @@ export async function applyImport(
     workspace: string;
     kind: ImportKind;
     status: string;
-    rows: (ConsumptionRow | StockRow)[];
+    rows: (ConsumptionRow | StockRow | MasterRow)[];
     errors: RowError[];
     file_sha256: string;
     created_by: string;
@@ -267,12 +281,29 @@ export async function applyImport(
     throw new ImportError(
       "Fix the errors in the file and upload it again; files with errors are not applied.",
     );
-  for (const r of imp.rows)
-    if (!can(actor, "inventory.adjust", { facilityId: r.facilityId })) throw new ForbiddenError();
+  const kind = imp.kind;
+  if (isMaster(kind)) {
+    if (kind !== "opening_stock" && !can(actor, "network.manage")) throw new ForbiddenError();
+  } else {
+    for (const r of imp.rows as (ConsumptionRow | StockRow)[])
+      if (!can(actor, "inventory.adjust", { facilityId: r.facilityId })) throw new ForbiddenError();
+  }
 
   let applied = 0;
   let unchanged = 0;
-  if (imp.kind === "consumption") {
+  if (isMaster(kind)) {
+    await withTransaction(pool, async (client) => {
+      ({ applied, unchanged } = await applyMasterRows(
+        client,
+        actor,
+        kind,
+        imp.rows as MasterRow[],
+        imp.file_sha256,
+        todayUtc(),
+      ));
+      await finish(client);
+    });
+  } else if (imp.kind === "consumption") {
     await withTransaction(pool, async (client) => {
       for (const r of imp.rows as ConsumptionRow[]) {
         if (r.action === "same") {

@@ -7,6 +7,7 @@ import { planFromSnapshot } from "./plan";
 import { procurementFromSnapshot } from "./procurement";
 import { rescueFromSnapshot } from "./rescue";
 import { scoresFromSnapshot } from "./security";
+import { loadWorkspaceSettings } from "../settings/workspace";
 
 /** One snapshot per request, shared by every component that renders it. Requires a signed-in member. */
 export const getSnapshot = cache(async () =>
@@ -28,3 +29,8 @@ export const getRescue = cache(async () =>
 
 /** Medicine Security Score for every facility. */
 export const getScores = cache(async () => scoresFromSnapshot(await getSnapshot()));
+
+/** The active workspace's settings, including its configured currency (or none). */
+export const getSettings = cache(async () =>
+  loadWorkspaceSettings(getPool(), await currentWorkspace()),
+);

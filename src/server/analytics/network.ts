@@ -80,7 +80,7 @@ export async function loadNetworkSnapshot(
     y_coord: string | null;
     inventory_updated_at: Date | null;
   }>(
-    "SELECT id, code, name, type, x_coord, y_coord, inventory_updated_at FROM facility WHERE workspace = $1 ORDER BY code",
+    "SELECT id, code, name, type, x_coord, y_coord, inventory_updated_at FROM facility WHERE workspace = $1 AND active ORDER BY code",
     [options.workspace],
   );
   const facilities: FacilityInfo[] = facilityRows.rows.map((f) => ({
@@ -105,7 +105,8 @@ export async function loadNetworkSnapshot(
     criticality_tier: number;
     storage_class: "ambient" | "cold_chain";
   }>(
-    "SELECT id, code, name, substance, strength, form, unit, criticality_tier, storage_class FROM medicine ORDER BY code",
+    "SELECT id, code, name, substance, strength, form, unit, criticality_tier, storage_class FROM medicine WHERE workspace = $1 AND active ORDER BY code",
+    [options.workspace],
   );
   const medicines: MedicineInfo[] = medicineRows.rows.map((m) => ({
     id: m.id,
@@ -139,7 +140,7 @@ export async function loadNetworkSnapshot(
     from_facility_id: string;
     to_facility_id: string;
     travel_hours: string;
-    transport_cost: string;
+    transport_cost: string | null;
     cold_chain_capable: boolean;
     available: boolean;
     disruption_note: string | null;
@@ -152,7 +153,7 @@ export async function loadNetworkSnapshot(
     fromFacilityId: r.from_facility_id,
     toFacilityId: r.to_facility_id,
     hours: Number(r.travel_hours),
-    cost: Number(r.transport_cost),
+    cost: r.transport_cost === null ? null : Number(r.transport_cost),
     coldChain: r.cold_chain_capable,
     available: r.available,
     note: r.disruption_note,
@@ -198,10 +199,12 @@ export async function loadNetworkSnapshot(
     supplier_id: string;
     name: string;
     lead_time_days: number;
-    unit_cost: number;
+    unit_cost: number | null;
   }>(
     `SELECT si.medicine_id, s.id AS supplier_id, s.name, si.lead_time_days, si.unit_cost::float8 AS unit_cost
-       FROM supplier_item si JOIN supplier s ON s.id = si.supplier_id ORDER BY s.name`,
+       FROM supplier_item si JOIN supplier s ON s.id = si.supplier_id
+      WHERE s.workspace = $1 AND s.active AND si.active ORDER BY s.name`,
+    [options.workspace],
   );
   const suppliers = new Map<string, SupplierOption[]>();
   for (const s of supplierRows.rows) {
@@ -213,7 +216,9 @@ export async function loadNetworkSnapshot(
     });
   }
   const leadRows = await pool.query<{ medicine_id: string; lead: number }>(
-    "SELECT medicine_id, min(lead_time_days)::int AS lead FROM supplier_item GROUP BY medicine_id",
+    `SELECT si.medicine_id, min(si.lead_time_days)::int AS lead FROM supplier_item si JOIN supplier s ON s.id = si.supplier_id
+      WHERE s.workspace = $1 AND s.active AND si.active GROUP BY si.medicine_id`,
+    [options.workspace],
   );
   const leadByMedicine = new Map(leadRows.rows.map((r) => [r.medicine_id, r.lead]));
 

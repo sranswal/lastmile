@@ -2,7 +2,7 @@ import { CheckCircle2, Info, XCircle } from "lucide-react";
 import { DeadlineBadge } from "@/components/ui/risk-badges";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { Outcome, TransferProposal } from "@/domain/redistribution";
-import { fmtDays, fmtDec, fmtInt } from "@/lib/format";
+import { fmtDays, fmtDuration, fmtInt, fmtMoney } from "@/lib/format";
 
 const OUTCOME: Record<Outcome, { tone: "healthy" | "warning" | "info"; label: string }> = {
   prevents_stockout: { tone: "healthy", label: "Prevents stockout" },
@@ -16,9 +16,11 @@ export function ProposalCard({
   proposal: p,
   horizonDays,
   action,
+  currency,
 }: {
   proposal: TransferProposal;
   horizonDays: number;
+  currency: string | null;
   /** Workflow control rendered under the recommendation. */
   action?: React.ReactNode;
 }) {
@@ -46,10 +48,10 @@ export function ProposalCard({
       </header>
 
       <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
-        <Fact label="Transit" value={`${fmtDec(p.timing.transitHours)} h`} />
+        <Fact label="Transit" value={fmtDuration(p.timing.transitHours)} />
         <Fact
           label="Total to arrival"
-          value={`${fmtDec(p.timing.totalHours)} h`}
+          value={fmtDuration(p.timing.totalHours)}
           hint={`${p.timing.approvalHours} h approval + ${p.timing.dispatchPrepHours} h preparation + transit`}
         />
         <Fact
@@ -59,13 +61,13 @@ export function ProposalCard({
               ? "n/a"
               : p.timing.deadline.hoursRemaining < 0
                 ? "Already passed"
-                : `Within ${fmtDec(p.timing.deadline.hoursRemaining)} h`
+                : `Within ${fmtDuration(p.timing.deadline.hoursRemaining)}`
           }
         />
         <Fact
           label="Transport cost"
-          value={fmtInt(p.estimatedCost.transport)}
-          hint="Simulated estimate"
+          value={fmtMoney(p.estimatedCost.transport, currency)}
+          hint="Estimate from the route record"
         />
       </dl>
 

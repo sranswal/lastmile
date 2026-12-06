@@ -13,7 +13,7 @@ import { addDays } from "@/lib/dates";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDays, fmtDec, fmtInt } from "@/lib/format";
 import { getPool } from "@/server/db/pool";
 import { loadPairDetail } from "@/server/analytics/detail";
-import { getPlan, getProcurement, getSnapshot } from "@/server/analytics/load";
+import { getPlan, getProcurement, getSettings, getSnapshot } from "@/server/analytics/load";
 import { RecommendationCard } from "@/components/source/recommendation-row";
 import { listTransfers } from "@/server/transfers/queries";
 
@@ -142,7 +142,11 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           <h2 id="action" className="mb-2 font-display text-base font-semibold text-forest-900">
             Recommended action
           </h2>
-          <RecipientPlanView plan={recPlan} showHeading={false} />
+          <RecipientPlanView
+            plan={recPlan}
+            showHeading={false}
+            currency={(await getSettings()).currency}
+          />
         </section>
       ) : null}
 

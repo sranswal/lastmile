@@ -20,7 +20,8 @@ export interface RouteRecord {
   fromFacilityId: string;
   toFacilityId: string;
   hours: number;
-  cost: number;
+  /** Null when the transport cost is not known. */
+  cost: number | null;
   coldChain: boolean;
   available: boolean;
   note: string | null;
@@ -113,7 +114,7 @@ export interface TransferProposal {
   recipient: FacilityRef;
   lines: TransferLine[];
   quantity: number;
-  route: { hours: number; cost: number; note: string | null };
+  route: { hours: number; cost: number | null; note: string | null };
   timing: {
     approvalHours: number;
     dispatchPrepHours: number;
@@ -131,7 +132,7 @@ export interface TransferProposal {
   donorAfter: ProjectionSummary & { safetyStock: number };
   checks: Check[];
   rationale: string[];
-  estimatedCost: { transport: number; stockValue: number | null };
+  estimatedCost: { transport: number | null; stockValue: number | null };
 }
 
 export interface DonorDecision {
@@ -709,7 +710,7 @@ export function planRedistribution(input: PlanInput): RedistributionPlan {
           (x, y) =>
             OUTCOME_RANK[y.outcome!] - OUTCOME_RANK[x.outcome!] ||
             x.e.transfer.totalHours - y.e.transfer.totalHours ||
-            x.e.transfer.route.cost - y.e.transfer.route.cost ||
+            (x.e.transfer.route.cost ?? Infinity) - (y.e.transfer.route.cost ?? Infinity) ||
             x.donor.facility.code.localeCompare(y.donor.facility.code),
         );
         const chosen = useful[0]!;

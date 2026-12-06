@@ -8,7 +8,9 @@ export type InventoryErrorCode =
   | "RESERVATION_NOT_FOUND"
   | "RESERVATION_NOT_ACTIVE"
   | "QUANTITY_EXCEEDS_RESERVATION"
-  | "IDEMPOTENCY_CONFLICT";
+  | "IDEMPOTENCY_CONFLICT"
+  | "DUPLICATE_BATCH"
+  | "BATCH_RESERVED";
 
 /** A domain-level rejection. The surrounding transaction is rolled back. */
 export class InventoryError extends Error {

@@ -55,6 +55,8 @@ export interface StrategyOutcome {
   transportCost: number;
   procurementUnits: number;
   procurementCost: number;
+  /** True when some transfers or orders had no known cost, so the cost totals are lower bounds. */
+  costIncomplete?: boolean;
 }
 
 export interface PairOutcome {
@@ -235,9 +237,9 @@ interface StrategyInputs {
     recipientKey: string;
     lines: { batchId: number; quantity: number; expiryDate: string }[];
     arrivalDay: number;
-    cost: number;
+    cost: number | null;
   }[];
-  orders: { key: string; quantity: number; arrivalDay: number; cost: number }[];
+  orders: { key: string; quantity: number; arrivalDay: number; cost: number | null }[];
 }
 
 function strategyInputs(
@@ -280,10 +282,11 @@ function strategyInputs(
               : i.recommendation.quantityWithoutTransfers,
           arrivalDay: Math.ceil(i.recommendation.arrivalInDays),
           cost:
-            (id === "combined"
-              ? i.recommendation.quantity
-              : i.recommendation.quantityWithoutTransfers) *
-            (i.recommendation.supplier?.unitCost ?? 0),
+            i.recommendation.supplier?.unitCost == null
+              ? null
+              : (id === "combined"
+                  ? i.recommendation.quantity
+                  : i.recommendation.quantityWithoutTransfers) * i.recommendation.supplier.unitCost,
         }))
         .filter((o) => o.quantity > 0)
     : [];
@@ -422,9 +425,11 @@ export function runSandbox(
         (s, t) => s + t.lines.reduce((m, l) => m + l.quantity, 0),
         0,
       ),
-      transportCost: Math.round(inputs.transfers.reduce((s, t) => s + t.cost, 0)),
+      transportCost: Math.round(inputs.transfers.reduce((s, t) => s + (t.cost ?? 0), 0)),
       procurementUnits: inputs.orders.reduce((s, o) => s + o.quantity, 0),
-      procurementCost: Math.round(inputs.orders.reduce((s, o) => s + o.cost, 0)),
+      procurementCost: Math.round(inputs.orders.reduce((s, o) => s + (o.cost ?? 0), 0)),
+      costIncomplete:
+        inputs.transfers.some((t) => t.cost === null) || inputs.orders.some((o) => o.cost === null),
     };
     return outcome;
   });

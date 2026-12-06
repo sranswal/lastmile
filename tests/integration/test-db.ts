@@ -29,8 +29,8 @@ export async function createFixture(pool: Pool): Promise<Fixture> {
     [`T-${tag}`, `Test facility ${tag}`],
   );
   const medicine = await pool.query<{ id: string }>(
-    `INSERT INTO medicine (code, name, substance, strength, form, unit, criticality_tier)
-     VALUES ($1, 'Test medicine', 'test substance', '10 mg', 'tablet', 'tablet', 1) RETURNING id`,
+    `INSERT INTO medicine (workspace, code, name, substance, strength, form, unit, criticality_tier)
+     VALUES ('exploration', $1, 'Test medicine', 'test substance', '10 mg', 'tablet', 'tablet', 1) RETURNING id`,
     [`M-${tag}`],
   );
   return { facilityId: facility.rows[0]!.id, medicineId: medicine.rows[0]!.id };

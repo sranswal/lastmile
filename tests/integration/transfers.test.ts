@@ -69,8 +69,8 @@ async function world(onHand = 500): Promise<World> {
   const recipient = await fac("R");
   const medicine = (
     await pool.query<{ id: string }>(
-      "INSERT INTO medicine (code, name, substance, strength, form, unit, criticality_tier) VALUES ($1,'Med','sub','1 mg','tablet','tablet',1) RETURNING id",
-      [`M-${tag}`],
+      "INSERT INTO medicine (workspace, code, name, substance, strength, form, unit, criticality_tier) VALUES ($2,$1,'Med','sub','1 mg','tablet','tablet',1) RETURNING id",
+      [`M-${tag}`, WS],
     )
   ).rows[0]!.id;
   const { batchId } = await registerBatch(pool, {

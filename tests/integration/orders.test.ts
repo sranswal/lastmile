@@ -43,14 +43,14 @@ async function world() {
   ).rows[0]!.id;
   const medicine = (
     await pool.query<{ id: string }>(
-      "INSERT INTO medicine (code, name, substance, strength, form, unit, criticality_tier) VALUES ($1,'Med','s','1','tablet','tablet',2) RETURNING id",
-      [`M-${tag}`],
+      "INSERT INTO medicine (workspace, code, name, substance, strength, form, unit, criticality_tier) VALUES ($2,$1,'Med','s','1','tablet','tablet',2) RETURNING id",
+      [`M-${tag}`, WS],
     )
   ).rows[0]!.id;
   const supplier = (
     await pool.query<{ id: string }>(
-      "INSERT INTO supplier (code, name) VALUES ($1,'Sup') RETURNING id",
-      [`S-${tag}`],
+      "INSERT INTO supplier (workspace, code, name) VALUES ($2,$1,'Sup') RETURNING id",
+      [`S-${tag}`, WS],
     )
   ).rows[0]!.id;
   return {

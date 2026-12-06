@@ -38,8 +38,10 @@ export function RecipientPlanView({
   plan,
   showHeading = true,
   renderAction,
+  currency,
 }: {
   plan: RecipientPlan;
+  currency: string | null;
   showHeading?: boolean;
   /** Renders the workflow control for a proposal (for example, submit for approval). */
   renderAction?: (p: TransferProposal) => React.ReactNode;
@@ -125,6 +127,7 @@ export function RecipientPlanView({
               key={p.id}
               proposal={p}
               horizonDays={horizon}
+              currency={currency}
               action={renderAction?.(p)}
             />
           ))}

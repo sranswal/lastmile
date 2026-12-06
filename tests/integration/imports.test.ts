@@ -25,8 +25,8 @@ async function world() {
   ).rows[0]!.id;
   const medicine = (
     await pool.query<{ id: string }>(
-      "INSERT INTO medicine (code, name, substance, strength, form, unit, criticality_tier) VALUES ($1,'M','s','1','tablet','tablet',2) RETURNING id",
-      [`IM-${tag}`],
+      "INSERT INTO medicine (workspace, code, name, substance, strength, form, unit, criticality_tier) VALUES ($2,$1,'M','s','1','tablet','tablet',2) RETURNING id",
+      [`IM-${tag}`, WS],
     )
   ).rows[0]!.id;
   const { batchId } = await registerBatch(pool, {

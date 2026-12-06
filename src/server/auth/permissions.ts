@@ -27,6 +27,8 @@ export const ACTIONS = [
   "order.receive",
   "users.invite",
   "policy.edit",
+  /** Create and maintain facilities, medicines, suppliers, supplier items, and routes. */
+  "network.manage",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 

@@ -4,7 +4,7 @@ import { RecipientPlanView } from "@/components/lifeline/recipient-plan";
 import { TransferStatusBadge } from "@/components/lifeline/transfer-status";
 import { DataStateTag } from "@/components/ui/data-state-tag";
 import { fmtInt } from "@/lib/format";
-import { getPlan } from "@/server/analytics/load";
+import { getPlan, getSettings } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listTransfers } from "@/server/transfers/queries";
@@ -16,9 +16,10 @@ const OPEN = ["pending_approval", "reserved", "dispatched", "in_transit", "deliv
 
 export default async function LifelinePage() {
   const actor = await requireActor();
-  const [plan, transfers] = await Promise.all([
+  const [plan, transfers, settings] = await Promise.all([
     getPlan(),
     listTransfers(getPool(), actor.workspace),
+    getSettings(),
   ]);
   const open = transfers.filter((t) => OPEN.includes(t.status));
   const closed = transfers.filter((t) => !OPEN.includes(t.status)).slice(0, 20);
@@ -77,6 +78,7 @@ export default async function LifelinePage() {
               <RecipientPlanView
                 key={`${r.recipient.id}-${r.medicine.id}`}
                 plan={r}
+                currency={settings.currency}
                 renderAction={(p) => <ProposalAction proposal={p} actor={actor} active={open} />}
               />
             ))}

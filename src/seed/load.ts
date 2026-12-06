@@ -24,20 +24,25 @@ async function insertAll(client: PoolClient, data: SeedData) {
     );
     facilityIds.set(f.code, rows[0]!.id);
   }
+  // Simulated figures carry a configured currency label so costs are never shown without a unit.
+  await client.query(
+    "INSERT INTO workspace_setting (workspace, currency) VALUES ($1,'USD') ON CONFLICT DO NOTHING",
+    [SEED_WORKSPACE],
+  );
   const medicineIds = new Map<string, string>();
   for (const m of data.medicines) {
     const { rows } = await client.query<{ id: string }>(
-      `INSERT INTO medicine (code, name, substance, strength, form, unit, criticality_tier, storage_class)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [m.code, m.name, m.substance, m.strength, m.form, m.unit, m.tier, m.storage],
+      `INSERT INTO medicine (workspace, code, name, substance, strength, form, unit, criticality_tier, storage_class)
+       VALUES ($9,$1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [m.code, m.name, m.substance, m.strength, m.form, m.unit, m.tier, m.storage, SEED_WORKSPACE],
     );
     medicineIds.set(m.code, rows[0]!.id);
   }
   const supplierIds = new Map<string, string>();
   for (const s of data.suppliers) {
     const { rows } = await client.query<{ id: string }>(
-      "INSERT INTO supplier (code, name, is_simulated) VALUES ($1,$2,true) RETURNING id",
-      [s.code, s.name],
+      "INSERT INTO supplier (workspace, code, name, is_simulated) VALUES ($3,$1,$2,true) RETURNING id",
+      [s.code, s.name, SEED_WORKSPACE],
     );
     supplierIds.set(s.code, rows[0]!.id);
   }
@@ -128,8 +133,8 @@ async function insertAll(client: PoolClient, data: SeedData) {
   }
   for (const part of chunks(data.consumption)) {
     await client.query(
-      `INSERT INTO consumption_record (facility_id, medicine_id, day, quantity, status)
-       SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::date[], $4::int[], $5::text[])`,
+      `INSERT INTO consumption_record (facility_id, medicine_id, day, quantity, status, source)
+       SELECT *, 'dispensing' FROM UNNEST($1::uuid[], $2::uuid[], $3::date[], $4::int[], $5::text[])`,
       [
         part.map((c) => facilityIds.get(c.facilityCode)),
         part.map((c) => medicineIds.get(c.medicineCode)),

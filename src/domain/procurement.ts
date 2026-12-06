@@ -20,7 +20,8 @@ export interface SupplierOption {
   supplierId: string;
   supplierName: string;
   leadTimeDays: number;
-  unitCost: number;
+  /** Null when the price is not known. */
+  unitCost: number | null;
 }
 
 export type Urgency = "emergency" | "order_now" | "order_soon" | "planned";
@@ -162,7 +163,7 @@ export function recommendProcurement(input: {
     quantityWithoutTransfers: without,
     proposedTransferUnits: transferUnits,
     supplier,
-    estimatedCost: supplier ? quantity * supplier.unitCost : null,
+    estimatedCost: supplier && supplier.unitCost !== null ? quantity * supplier.unitCost : null,
     reorderPoint: a.reorderPoint,
     inventoryPosition,
     targetPosition,
@@ -207,11 +208,11 @@ export function chooseSupplier(
   const pool = inTime.length > 0 ? inTime : options;
   return [...pool].sort((a, b) =>
     inTime.length > 0
-      ? a.unitCost - b.unitCost ||
+      ? (a.unitCost ?? Infinity) - (b.unitCost ?? Infinity) ||
         a.leadTimeDays - b.leadTimeDays ||
         a.supplierName.localeCompare(b.supplierName)
       : a.leadTimeDays - b.leadTimeDays ||
-        a.unitCost - b.unitCost ||
+        (a.unitCost ?? Infinity) - (b.unitCost ?? Infinity) ||
         a.supplierName.localeCompare(b.supplierName),
   )[0]!;
 }

@@ -58,7 +58,7 @@ export async function requestOrder(
     medicineId: string;
     supplierId: string;
     quantity: number;
-    unitCost: number;
+    unitCost: number | null;
     leadTimeDays: number;
     asOf: string;
     recommendation: ProcurementRecommendation;
@@ -68,7 +68,7 @@ export async function requestOrder(
   const v = z
     .object({
       quantity: z.number().int().positive().max(10_000_000),
-      unitCost: z.number().nonnegative(),
+      unitCost: z.number().nonnegative().nullable(),
       leadTimeDays: z.number().int().positive(),
       asOf: isoDate,
       idempotencyKey: z.string().min(8).max(200),
@@ -292,7 +292,7 @@ export async function receiveOrder(
           medicineId: o.medicine_id,
           batchNumber: input.batchNumber.trim(),
           expiryDate: input.expiryDate,
-          unitCost: Number(o.unit_cost),
+          unitCost: o.unit_cost === null ? undefined : Number(o.unit_cost),
         });
         await receiveStock(client, {
           batchId,

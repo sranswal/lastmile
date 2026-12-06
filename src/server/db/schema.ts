@@ -27,7 +27,7 @@ export const facility = pgTable(
   "facility",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    code: text("code").notNull().unique(),
+    code: text("code").notNull(),
     name: text("name").notNull(),
     type: text("type").notNull(),
     timezone: text("timezone").notNull().default("UTC"),
@@ -39,9 +39,12 @@ export const facility = pgTable(
     yCoord: numeric("y_coord", { precision: 6, scale: 2 }),
     /** When the facility last reported its inventory. Drives data freshness indicators. */
     inventoryUpdatedAt: timestamp("inventory_updated_at", { withTimezone: true }),
+    /** Inactive facilities keep their history but take no part in planning or new stock. */
+    active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique("facility_workspace_code").on(t.workspace, t.code),
     check(
       "facility_type_valid",
       sql`${t.type} in ('tertiary_hospital','district_hospital','sub_district_hospital','community_health_centre','primary_health_centre','regional_warehouse')`,
@@ -54,7 +57,9 @@ export const medicine = pgTable(
   "medicine",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    code: text("code").notNull().unique(),
+    /** Medicine catalogues are per workspace; codes are unique within one. */
+    workspace: text("workspace").notNull(),
+    code: text("code").notNull(),
     name: text("name").notNull(),
     /** Active substance. Medicines sharing a substance but differing in form or strength are not interchangeable. */
     substance: text("substance").notNull(),
@@ -65,9 +70,12 @@ export const medicine = pgTable(
     /** 1 = life-saving, 2 = essential, 3 = routine. Simulated, configurable classification. */
     criticalityTier: smallint("criticality_tier").notNull(),
     storageClass: text("storage_class").notNull().default("ambient"),
+    active: boolean("active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique("medicine_workspace_code").on(t.workspace, t.code),
+    check("medicine_workspace_valid", sql`${t.workspace} in ('operational','exploration')`),
     check("medicine_tier_valid", sql`${t.criticalityTier} between 1 and 3`),
     check("medicine_storage_valid", sql`${t.storageClass} in ('ambient','cold_chain')`),
   ],
@@ -136,7 +144,7 @@ export const inventoryMovement = pgTable(
     index("inventory_movement_batch").on(t.batchId, t.id),
     check(
       "inventory_movement_kind_valid",
-      sql`${t.kind} in ('receipt','dispatch','adjustment','write_off','consumption')`,
+      sql`${t.kind} in ('opening','receipt','dispatch','adjustment','write_off','consumption')`,
     ),
     check("inventory_movement_nonzero", sql`${t.quantityDelta} <> 0`),
   ],
@@ -200,20 +208,35 @@ export const consumptionRecord = pgTable(
     day: date("day", { mode: "string" }).notNull(),
     quantity: integer("quantity").notNull(),
     status: text("status").notNull().default("observed"),
+    /**
+     * import:     historical figures loaded from a file; physical stock was not changed
+     * dispensing: recorded in LASTMILE together with a matching stock decrement
+     */
+    source: text("source").notNull().default("import"),
   },
   (t) => [
+    check("consumption_source_valid", sql`${t.source} in ('import','dispensing')`),
     unique("consumption_record_day").on(t.facilityId, t.medicineId, t.day),
     check("consumption_quantity_nonneg", sql`${t.quantity} >= 0`),
     check("consumption_status_valid", sql`${t.status} in ('observed','censored')`),
   ],
 );
 
-export const supplier = pgTable("supplier", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  code: text("code").notNull().unique(),
-  name: text("name").notNull(),
-  isSimulated: boolean("is_simulated").notNull().default(false),
-});
+export const supplier = pgTable(
+  "supplier",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspace: text("workspace").notNull(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    isSimulated: boolean("is_simulated").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [
+    unique("supplier_workspace_code").on(t.workspace, t.code),
+    check("supplier_workspace_valid", sql`${t.workspace} in ('operational','exploration')`),
+  ],
+);
 
 /** What a supplier can provide, with its typical lead time and price. */
 export const supplierItem = pgTable(
@@ -227,11 +250,14 @@ export const supplierItem = pgTable(
       .notNull()
       .references(() => medicine.id),
     leadTimeDays: integer("lead_time_days").notNull(),
-    unitCost: numeric("unit_cost", { precision: 12, scale: 4 }).notNull(),
+    /** Null when the price is not known. Never read as zero. */
+    unitCost: numeric("unit_cost", { precision: 12, scale: 4 }),
+    active: boolean("active").notNull().default(true),
   },
   (t) => [
     unique("supplier_item_pair").on(t.supplierId, t.medicineId),
     check("supplier_item_lead_positive", sql`${t.leadTimeDays} > 0`),
+    check("supplier_item_cost_nonneg", sql`${t.unitCost} is null or ${t.unitCost} >= 0`),
   ],
 );
 
@@ -247,7 +273,8 @@ export const route = pgTable(
       .notNull()
       .references(() => facility.id),
     travelHours: numeric("travel_hours", { precision: 6, scale: 2 }).notNull(),
-    transportCost: numeric("transport_cost", { precision: 10, scale: 2 }).notNull(),
+    /** Null when the cost is not known. */
+    transportCost: numeric("transport_cost", { precision: 10, scale: 2 }),
     coldChainCapable: boolean("cold_chain_capable").notNull().default(false),
     available: boolean("available").notNull().default(true),
     disruptionNote: text("disruption_note"),
@@ -256,6 +283,7 @@ export const route = pgTable(
     unique("route_pair").on(t.fromFacilityId, t.toFacilityId),
     check("route_distinct_ends", sql`${t.fromFacilityId} <> ${t.toFacilityId}`),
     check("route_travel_positive", sql`${t.travelHours} > 0`),
+    check("route_cost_nonneg", sql`${t.transportCost} is null or ${t.transportCost} >= 0`),
   ],
 );
 
@@ -278,7 +306,7 @@ export const purchaseOrder = pgTable(
       .notNull()
       .references(() => supplier.id),
     quantity: integer("quantity").notNull(),
-    unitCost: numeric("unit_cost", { precision: 12, scale: 4 }).notNull(),
+    unitCost: numeric("unit_cost", { precision: 12, scale: 4 }),
     orderedOn: date("ordered_on", { mode: "string" }).notNull(),
     expectedOn: date("expected_on", { mode: "string" }).notNull(),
     /**
@@ -445,7 +473,7 @@ export const transferOrder = pgTable(
     status: text("status").notNull().default("pending_approval"),
     quantity: integer("quantity").notNull(),
     transitHours: numeric("transit_hours", { precision: 6, scale: 2 }).notNull(),
-    transportCost: numeric("transport_cost", { precision: 10, scale: 2 }).notNull(),
+    transportCost: numeric("transport_cost", { precision: 10, scale: 2 }),
     expectedArrival: timestamp("expected_arrival", { withTimezone: true }).notNull(),
     outcome: text("outcome").notNull(),
     /** The validated proposal exactly as it was presented, kept as evidence. */
@@ -583,7 +611,31 @@ export const dataImport = pgTable(
   },
   (t) => [
     index("data_import_workspace").on(t.workspace, t.createdAt),
-    check("data_import_kind_valid", sql`${t.kind} in ('consumption','stock_count')`),
+    check(
+      "data_import_kind_valid",
+      sql`${t.kind} in ('consumption','stock_count','facilities','medicines','suppliers','supplier_items','routes','opening_stock')`,
+    ),
     check("data_import_status_valid", sql`${t.status} in ('previewed','applied','discarded')`),
+  ],
+);
+
+/** Per-workspace settings. Currency is an ISO 4217 code; null means costs are shown without a currency claim. */
+export const workspaceSetting = pgTable(
+  "workspace_setting",
+  {
+    workspace: text("workspace").primaryKey(),
+    currency: text("currency"),
+    updatedBy: uuid("updated_by").references(() => appUser.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "workspace_setting_workspace_valid",
+      sql`${t.workspace} in ('operational','exploration')`,
+    ),
+    check(
+      "workspace_setting_currency_valid",
+      sql`${t.currency} is null or ${t.currency} ~ '^[A-Z]{3}$'`,
+    ),
   ],
 );

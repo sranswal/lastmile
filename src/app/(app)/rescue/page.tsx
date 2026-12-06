@@ -6,7 +6,7 @@ import { MetricCard } from "@/components/ui/metric-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DEFAULT_POLICY } from "@/domain/policy";
 import { fmtInt } from "@/lib/format";
-import { getRescue, getSnapshot } from "@/server/analytics/load";
+import { getRescue, getSettings, getSnapshot } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listTransfers } from "@/server/transfers/queries";
@@ -16,10 +16,11 @@ export const metadata = { title: "Rescue" };
 
 export default async function RescuePage() {
   const actor = await requireActor();
-  const [snapshot, rescue, transfers] = await Promise.all([
+  const [snapshot, rescue, transfers, settings] = await Promise.all([
     getSnapshot(),
     getRescue(),
     listTransfers(getPool(), actor.workspace),
+    getSettings(),
   ]);
   const open = transfers.filter((t) => ["pending_approval", "reserved"].includes(t.status));
 
@@ -131,6 +132,7 @@ export default async function RescuePage() {
                     key={p.id}
                     proposal={p}
                     horizonDays={DEFAULT_POLICY.horizonDays}
+                    currency={settings.currency}
                     action={<ProposalAction proposal={p} actor={actor} active={open} />}
                   />
                 ))}
