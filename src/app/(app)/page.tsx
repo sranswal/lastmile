@@ -222,7 +222,7 @@ export default async function PulsePage() {
         <MetricCard
           label="Data quality issues"
           value={summary.dataQuality.staleFacilities.length + unassessed}
-          hint={`${summary.dataQuality.staleFacilities.length} stale facilities, ${unassessed} pairs with too little history (risk unknown, not low)`}
+          hint={`${summary.dataQuality.staleFacilities.length} stale ${summary.dataQuality.staleFacilities.length === 1 ? "facility" : "facilities"}, ${unassessed} ${unassessed === 1 ? "pair" : "pairs"} with too little history (risk unknown, not low)`}
         />
       </dl>
 
