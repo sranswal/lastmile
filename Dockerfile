@@ -24,4 +24,5 @@ COPY --from=build --chown=lastmile:lastmile /app/.next ./.next
 COPY --from=build --chown=lastmile:lastmile /app/next.config.ts ./
 USER lastmile
 EXPOSE 3000
-CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "3000"]
+# next start reads PORT (Cloud Run injects it); bind every interface so the platform can reach it.
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-H", "0.0.0.0"]
