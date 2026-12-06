@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { RecipientPlanView } from "@/components/lifeline/recipient-plan";
 import { HistoryChart } from "@/components/charts/history-chart";
 import { ProjectionChart } from "@/components/charts/projection-chart";
 import { MetricCard } from "@/components/ui/metric-card";
@@ -11,7 +12,7 @@ import { addDays } from "@/lib/dates";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDays, fmtDec, fmtInt } from "@/lib/format";
 import { getPool } from "@/server/db/pool";
 import { loadPairDetail } from "@/server/analytics/detail";
-import { getSnapshot } from "@/server/analytics/load";
+import { getPlan, getSnapshot } from "@/server/analytics/load";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,10 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
   );
   if (!pair) notFound();
   const a = pair.assessment;
+  const plan = await getPlan();
+  const recPlan = plan.recipients.find(
+    (r) => r.recipient.id === pair.facility.id && r.medicine.id === pair.medicine.id,
+  );
   const unit = pair.medicine.unit;
   const horizon = DEFAULT_POLICY.horizonDays;
   const detail = await loadPairDetail(getPool(), {
@@ -100,6 +105,15 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           </p>
         </section>
       )}
+
+      {recPlan ? (
+        <section aria-labelledby="action" className="mb-6">
+          <h2 id="action" className="mb-2 font-display text-base font-semibold text-forest-900">
+            Recommended action
+          </h2>
+          <RecipientPlanView plan={recPlan} showHeading={false} />
+        </section>
+      ) : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <MetricCard

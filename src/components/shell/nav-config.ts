@@ -1,4 +1,4 @@
-import { LayoutDashboard, TrendingDown, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Route, TrendingDown, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   href: string;
@@ -13,4 +13,5 @@ export type NavItem = {
 export const NAV_ITEMS: NavItem[] = [
   { href: "/", module: "Pulse", label: "Network command center", icon: LayoutDashboard },
   { href: "/foresight", module: "Foresight", label: "Stockout forecasts", icon: TrendingDown },
+  { href: "/lifeline", module: "Lifeline", label: "Redistribution", icon: Route },
 ];

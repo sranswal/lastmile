@@ -5,7 +5,7 @@ import { DeadlineBadge, RiskBadge } from "@/components/ui/risk-badges";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DEFAULT_POLICY } from "@/domain/policy";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDec, fmtInt } from "@/lib/format";
-import { getSnapshot } from "@/server/analytics/load";
+import { getPlan, getSnapshot } from "@/server/analytics/load";
 import { summarizeNetwork } from "@/server/analytics/summary";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,16 @@ export const metadata = { title: "Pulse" };
 
 export default async function PulsePage() {
   const snapshot = await getSnapshot();
+  const plan = await getPlan();
   const summary = summarizeNetwork(snapshot);
+  const proposed = plan.recipients.reduce((n, r) => n + r.proposals.length, 0);
+  const unitsProposed = plan.recipients.reduce(
+    (n, r) => n + r.proposals.reduce((m, p) => m + p.quantity, 0),
+    0,
+  );
+  const needsProcurement = plan.recipients.filter(
+    (r) => r.residual.needUnits > 0 || r.residual.pessimistic.stockoutDay !== null,
+  ).length;
   const horizon = DEFAULT_POLICY.horizonDays;
 
   if (summary.pairsAssessed === 0) {
@@ -80,7 +89,7 @@ export default async function PulsePage() {
         </section>
       ) : null}
 
-      <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-8">
         <MetricCard
           label="Facilities monitored"
           value={summary.facilitiesMonitored}
@@ -100,6 +109,16 @@ export default async function PulsePage() {
           label="Normal supply window missed"
           value={summary.normalWindowMissed}
           hint="Standard procurement cannot arrive before the modeled stockout"
+        />
+        <MetricCard
+          label="Transfers proposed"
+          value={proposed}
+          hint={`${fmtInt(unitsProposed)} units across ${plan.recipients.length} shortages. Awaiting human approval; heuristic, not proven optimal`}
+        />
+        <MetricCard
+          label="Still exposed after transfers"
+          value={needsProcurement}
+          hint="Shortages with unsourced need or a remaining pessimistic stockout"
         />
         <MetricCard
           label="Expiry exposure"

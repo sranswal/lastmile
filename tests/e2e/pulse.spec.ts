@@ -31,6 +31,7 @@ test.describe("Pulse command center", () => {
 
   test("drills down from the queue to the forecast with evidence and method", async ({ page }) => {
     await page.goto("/");
+    await page.waitForLoadState("networkidle");
     await page.getByRole("link", { name: "Oxytocin injection" }).first().click();
     await expect(page).toHaveURL(/\/foresight\/SIM-.*\/OXY$/);
     await expect(page.getByRole("heading", { name: /Oxytocin injection/, level: 1 })).toBeVisible();

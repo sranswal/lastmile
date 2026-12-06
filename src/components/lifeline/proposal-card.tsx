@@ -1,0 +1,213 @@
+import { CheckCircle2, Info, XCircle } from "lucide-react";
+import { DeadlineBadge } from "@/components/ui/risk-badges";
+import { StatusBadge } from "@/components/ui/status-badge";
+import type { Outcome, TransferProposal } from "@/domain/redistribution";
+import { fmtDays, fmtDec, fmtInt } from "@/lib/format";
+
+const OUTCOME: Record<Outcome, { tone: "healthy" | "warning" | "info"; label: string }> = {
+  prevents_stockout: { tone: "healthy", label: "Prevents stockout" },
+  delays_stockout: { tone: "warning", label: "Delays stockout only" },
+  reduces_shortfall: { tone: "warning", label: "Reduces shortfall, arrives late" },
+  restores_safety_stock: { tone: "info", label: "Restores safety stock" },
+};
+
+export function ProposalCard({
+  proposal: p,
+  horizonDays,
+}: {
+  proposal: TransferProposal;
+  horizonDays: number;
+}) {
+  const unit = p.medicine.unit;
+  const o = OUTCOME[p.outcome];
+  return (
+    <article
+      className="rounded-panel border border-line bg-surface p-4"
+      aria-label={`Transfer from ${p.donor.name} to ${p.recipient.name}`}
+    >
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h4 className="font-display text-base font-semibold text-forest-900">
+            {fmtInt(p.quantity)} {unit}s from {p.donor.name}
+          </h4>
+          <p className="text-xs text-slate-600">
+            Proposed, not yet approved. Nothing is reserved and none of this is counted as incoming
+            supply.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge severity={o.tone}>{o.label}</StatusBadge>
+          <DeadlineBadge state={p.timing.deadline.state} />
+        </div>
+      </header>
+
+      <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
+        <Fact label="Transit" value={`${fmtDec(p.timing.transitHours)} h`} />
+        <Fact
+          label="Total to arrival"
+          value={`${fmtDec(p.timing.totalHours)} h`}
+          hint={`${p.timing.approvalHours} h approval + ${p.timing.dispatchPrepHours} h preparation + transit`}
+        />
+        <Fact
+          label="Latest approval"
+          value={
+            p.timing.deadline.hoursRemaining === null
+              ? "n/a"
+              : p.timing.deadline.hoursRemaining < 0
+                ? "Already passed"
+                : `Within ${fmtDec(p.timing.deadline.hoursRemaining)} h`
+          }
+        />
+        <Fact
+          label="Transport cost"
+          value={fmtInt(p.estimatedCost.transport)}
+          hint="Simulated estimate"
+        />
+      </dl>
+
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <section aria-label="Recipient before and after">
+          <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            {p.recipient.name}
+          </h5>
+          <table className="mt-1 w-full text-sm">
+            <thead className="text-xs text-slate-600">
+              <tr>
+                <th scope="col" className="py-0.5 text-left font-normal">
+                  <span className="sr-only">Measure</span>
+                </th>
+                <th scope="col" className="py-0.5 text-right font-normal">
+                  Before
+                </th>
+                <th scope="col" className="py-0.5 text-right font-normal">
+                  After
+                </th>
+              </tr>
+            </thead>
+            <tbody className="tabular">
+              <tr>
+                <th scope="row" className="py-0.5 text-left font-normal">
+                  Pessimistic stockout
+                </th>
+                <td className="py-0.5 text-right">
+                  {fmtDays(p.recipientBefore.pessimistic.stockoutDay, horizonDays)}
+                </td>
+                <td className="py-0.5 text-right">
+                  {fmtDays(p.recipientAfter.pessimistic.stockoutDay, horizonDays)}
+                </td>
+              </tr>
+              <tr>
+                <th scope="row" className="py-0.5 text-left font-normal">
+                  Unmet demand ({horizonDays} d)
+                </th>
+                <td className="py-0.5 text-right">
+                  {fmtInt(p.recipientBefore.pessimistic.unmetUnits)} {unit}s
+                </td>
+                <td className="py-0.5 text-right">
+                  {fmtInt(p.recipientAfter.pessimistic.unmetUnits)} {unit}s
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section aria-label="Donor before and after">
+          <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+            {p.donor.name}
+          </h5>
+          <table className="mt-1 w-full text-sm">
+            <thead className="text-xs text-slate-600">
+              <tr>
+                <th scope="col" className="py-0.5 text-left font-normal">
+                  <span className="sr-only">Measure</span>
+                </th>
+                <th scope="col" className="py-0.5 text-right font-normal">
+                  Before
+                </th>
+                <th scope="col" className="py-0.5 text-right font-normal">
+                  After
+                </th>
+              </tr>
+            </thead>
+            <tbody className="tabular">
+              <tr>
+                <th scope="row" className="py-0.5 text-left font-normal">
+                  Lowest balance (pessimistic)
+                </th>
+                <td className="py-0.5 text-right">{fmtInt(p.donorBefore.minBalance)}</td>
+                <td className="py-0.5 text-right">{fmtInt(p.donorAfter.minBalance)}</td>
+              </tr>
+              <tr>
+                <th scope="row" className="py-0.5 text-left font-normal">
+                  Safety stock
+                </th>
+                <td className="py-0.5 text-right" colSpan={2}>
+                  {fmtInt(p.donorAfter.safetyStock)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      <section aria-label="Batches" className="mt-3">
+        <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+          Batches (earliest expiry first)
+        </h5>
+        <ul className="mt-1 text-sm tabular">
+          {p.lines.map((l) => (
+            <li key={l.batchId}>
+              <span className="font-mono text-xs">{l.batchNumber ?? `#${l.batchId}`}</span>:{" "}
+              {fmtInt(l.quantity)} {unit}s, expires {l.expiryDate}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section aria-label="Why this transfer" className="mt-3">
+        <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Why</h5>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-600">
+          {p.rationale.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      </section>
+
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer font-semibold text-forest-800 underline">
+          Constraint checks ({p.checks.filter((c) => c.passed).length} of {p.checks.length} passed)
+        </summary>
+        <ul className="mt-2 space-y-1">
+          {p.checks.map((c) => (
+            <li key={c.id} className="flex items-start gap-2">
+              {c.passed ? (
+                <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0 text-healthy" />
+              ) : c.hard ? (
+                <XCircle aria-hidden className="mt-0.5 size-4 shrink-0 text-critical" />
+              ) : (
+                <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+              )}
+              <span>
+                <span className="font-semibold">
+                  {c.passed ? "Passed" : c.hard ? "Failed" : "Advisory"}:
+                </span>{" "}
+                {c.label}. <span className="text-slate-600">{c.detail}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </article>
+  );
+}
+
+function Fact({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-slate-600">{label}</dt>
+      <dd className="tabular font-semibold text-forest-900">
+        {value}
+        {hint ? <span className="block text-xs font-normal text-slate-600">{hint}</span> : null}
+      </dd>
+    </div>
+  );
+}
