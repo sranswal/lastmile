@@ -14,9 +14,12 @@ const OUTCOME: Record<Outcome, { tone: "healthy" | "warning" | "info"; label: st
 export function ProposalCard({
   proposal: p,
   horizonDays,
+  action,
 }: {
   proposal: TransferProposal;
   horizonDays: number;
+  /** Workflow control rendered under the recommendation. */
+  action?: React.ReactNode;
 }) {
   const unit = p.medicine.unit;
   const o = OUTCOME[p.outcome];
@@ -171,6 +174,8 @@ export function ProposalCard({
           ))}
         </ul>
       </section>
+
+      {action ? <div className="mt-3 border-t border-line pt-3">{action}</div> : null}
 
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer font-semibold text-forest-800 underline">

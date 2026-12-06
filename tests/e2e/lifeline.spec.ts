@@ -1,11 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page);
+});
 
 const plan = (page: import("@playwright/test").Page, medicine: RegExp, facility: RegExp) =>
-  page
-    .locator("section", { has: page.getByRole("heading", { level: 3, name: medicine }) })
-    .filter({ hasText: facility })
-    .first();
+  page.getByRole("region", { name: new RegExp(`${medicine.source}.*for ${facility.source}`) });
 
 test.describe("Lifeline redistribution", () => {
   test("recommends a feasible, validated transfer for the Riverbend oxytocin shortage", async ({

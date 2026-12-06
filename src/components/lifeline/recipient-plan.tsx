@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { StatusBadge } from "@/components/ui/status-badge";
-import type { DonorDecision, RecipientPlan } from "@/domain/redistribution";
+import type { DonorDecision, RecipientPlan, TransferProposal } from "@/domain/redistribution";
 import { DEFAULT_POLICY } from "@/domain/policy";
 import { fmtInt } from "@/lib/format";
 import { ProposalCard } from "./proposal-card";
@@ -37,9 +37,12 @@ function DecisionRow({ d }: { d: DonorDecision }) {
 export function RecipientPlanView({
   plan,
   showHeading = true,
+  renderAction,
 }: {
   plan: RecipientPlan;
   showHeading?: boolean;
+  /** Renders the workflow control for a proposal (for example, submit for approval). */
+  renderAction?: (p: TransferProposal) => React.ReactNode;
 }) {
   const horizon = DEFAULT_POLICY.horizonDays;
   const unit = plan.medicine.unit;
@@ -118,7 +121,12 @@ export function RecipientPlanView({
       ) : (
         <div className="space-y-3">
           {plan.proposals.map((p) => (
-            <ProposalCard key={p.id} proposal={p} horizonDays={horizon} />
+            <ProposalCard
+              key={p.id}
+              proposal={p}
+              horizonDays={horizon}
+              action={renderAction?.(p)}
+            />
           ))}
         </div>
       )}

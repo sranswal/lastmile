@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from "pg";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { InventoryError } from "./errors";
 import { runIdempotent, withTransaction, type Db, type Replayable } from "./tx";

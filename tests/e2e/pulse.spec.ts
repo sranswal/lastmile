@@ -1,5 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page);
+});
 
 test.describe("Pulse command center", () => {
   test("shows metrics and a prioritized queue computed from records", async ({ page }) => {

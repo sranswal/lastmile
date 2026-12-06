@@ -13,6 +13,7 @@ import { FACILITY_TYPE_LABEL, fmtAge, fmtDays, fmtDec, fmtInt } from "@/lib/form
 import { getPool } from "@/server/db/pool";
 import { loadPairDetail } from "@/server/analytics/detail";
 import { getPlan, getSnapshot } from "@/server/analytics/load";
+import { listTransfers } from "@/server/transfers/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,12 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
     asOf: snapshot.asOf,
     historyDays: 60,
   });
+  const transferIds = new Set(
+    a.incoming.counted.filter((c) => c.source === "transfer").map((c) => String(c.orderId)),
+  );
+  const incomingTransfers = transferIds.size
+    ? (await listTransfers(getPool(), snapshot.workspace)).filter((t) => transferIds.has(t.id))
+    : [];
   const days = Array.from({ length: 60 }, (_, i) => addDays(snapshot.asOf, i - 60));
 
   return (
@@ -269,9 +276,30 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           <h2 id="orders" className="mb-2 font-display text-base font-semibold text-forest-900">
             Incoming supply
           </h2>
-          {detail.orders.length === 0 ? (
-            <p className="text-sm text-slate-600">No open orders.</p>
-          ) : (
+          {incomingTransfers.length > 0 ? (
+            <ul className="mb-2 space-y-2 text-sm">
+              {incomingTransfers.map((t) => (
+                <li key={t.id} className="rounded-control border border-line p-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link
+                      className="font-semibold text-forest-900 underline"
+                      href={`/lifeline/transfers/${t.id}`}
+                    >
+                      Transfer {t.seq}
+                    </Link>
+                    <StatusBadge severity="healthy">Counted</StatusBadge>
+                  </div>
+                  <div className="tabular mt-1">
+                    {fmtInt(a.incoming.counted.find((c) => c.orderId === t.id)?.quantity ?? 0)}{" "}
+                    {unit}s outstanding from {t.donor.name}, approved
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {detail.orders.length === 0 && incomingTransfers.length === 0 ? (
+            <p className="text-sm text-slate-600">No open orders or approved transfers.</p>
+          ) : detail.orders.length === 0 ? null : (
             <ul className="space-y-2 text-sm">
               {detail.orders.map((o) => {
                 const excluded = a.incoming.excluded.find((e) => e.orderId === o.id);
