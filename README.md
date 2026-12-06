@@ -134,6 +134,7 @@ Environment variables (see `.env.example`):
 | `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`       | Real project | Public web app configuration                                               |
 | `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST`, `FIREBASE_AUTH_EMULATOR_HOST` | Emulator     | Both set to the emulator address, or both empty                            |
 | `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`                          | Real project | Server-only service account credentials                                    |
+| `FIREBASE_ADMIN_USE_ADC`                                                 | Optional     | `true` on Google Cloud to use the service identity instead of a key        |
 | `LASTMILE_SECURE_COOKIES`                                                | Optional     | `false` only for plain-http local development                              |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`                                         | Optional     | Server-only Gemini configuration; no default model                         |
 | `GEMINI_ENABLED`                                                         | Optional     | `false` turns Gemini off even when it is configured                        |
@@ -196,12 +197,22 @@ Exploration accounts exist only in the emulator, use the password `lastmile-demo
 With `GUEST_ACCESS_ENABLED=true` and a `GUEST_SESSION_SECRET` of at least 32 random characters, the sign-in page offers **Explore LASTMILE** to visitors without an account.
 
 - A guest session is a signed, HTTP-only cookie with a random id that expires after two hours. There is no account, membership, or database row for a guest.
-- Guests see a simulated network built in memory from the seed. They never read or write the database, so they cannot see operational or exploration records, and no guest can affect another.
+- Guests see a simulated network built in memory from the seed. They never write to the database. Pages that list transfers and orders run read-only queries for the `guest` workspace, which the database's workspace constraints keep permanently empty, so guests cannot see operational or exploration records and no guest can affect another. Guest pages therefore still need the database to be reachable.
 - Guests can use Pulse, Briefing, Network, Foresight, Rescue, Lifeline and Source recommendations, facility scores, and Ask Lastmile with the built-in summary only (never Gemini).
-- Guest Sandbox runs are unsaved previews limited to 20 demand paths and 28 days, 5 runs per guest per 10 minutes and 20 per minute across all guests. New guest sessions are limited to 10 per client address per hour.
+- Guest Sandbox runs are unsaved previews limited to 20 demand paths and 28 days, 5 runs per guest per 10 minutes and 6 per minute across all guests. A preview takes about 3 seconds of one vCPU and delays other requests on the same instance while it runs, which is why the shared limit is low. New guest sessions are limited to 10 per client address per hour.
 - Admin, Data, Members, exports, saved runs, and every server action require a member session; guests are refused.
 
-These limits are per server instance. A public deployment should also rate-limit at the edge.
+These limits are held in memory per server instance, so they reset on restart and each instance counts separately. A public deployment should add edge protection (for example Cloud Armor rate limiting in front of the service).
+
+**Exploration options.** There are two persistent workspaces, operational and exploration, plus the in-memory guest network:
+
+| Who                                         | Data                                   | Can change records                  | Gemini |
+| ------------------------------------------- | -------------------------------------- | ----------------------------------- | ------ |
+| Guest (no account)                          | In-memory simulated network            | No; Sandbox previews only, unsaved  | No     |
+| Invited member of the exploration workspace | Seeded simulated network in PostgreSQL | Yes, by role; shared by all members | Yes    |
+| Invited member of the operational workspace | Real records                           | Yes, by role                        | Yes    |
+
+Members of the exploration workspace share one simulated network; there are no private per-person training copies. To start the exploration workspace over, restore it from a backup or rebuild a separate database with `pnpm db:seed`.
 
 ## Setting up an operational network
 
@@ -263,13 +274,29 @@ pnpm start
 
 A `Dockerfile` is included. `NEXT_PUBLIC_*` values are compiled into the browser bundle, so pass them as build arguments. Server secrets are runtime environment variables only. Back up the target database, then run `pnpm db:migrate` against it before starting a new version. Migrations are applied in order from `drizzle/` and are never run automatically by the application.
 
+## Deployment (Cloud Run and Neon)
+
+The image listens on `PORT` (Cloud Run sets it) on every interface. `GET /api/health` reports only that the server is up and does not touch the database, so it suits a startup or liveness probe.
+
+**Build-time (public, compiled into the browser bundle):** `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`. Leave `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` empty.
+
+**Runtime secrets (Secret Manager):** `DATABASE_URL`, `GUEST_SESSION_SECRET` (if guests are enabled), `GEMINI_API_KEY` (if Gemini is enabled), and `FIREBASE_PRIVATE_KEY` unless the service identity is used.
+
+**Runtime settings (plain):** `GEMINI_MODEL`, `GUEST_ACCESS_ENABLED`, `FIREBASE_ADMIN_USE_ADC=true` or `FIREBASE_CLIENT_EMAIL`. Do not set `FIREBASE_AUTH_EMULATOR_HOST` or `LASTMILE_SECURE_COOKIES`; cookies are Secure by default.
+
+**Firebase Admin without a key.** With `FIREBASE_ADMIN_USE_ADC=true`, the Admin SDK uses the Cloud Run service account. Grant that account the Firebase Authentication Admin role (`roles/firebaseauth.admin`) in the Firebase project. The application only verifies tokens, creates and revokes session cookies, and looks up users, so it needs no key signing.
+
+**Database.** Use a fresh Neon database initialised only by `pnpm db:migrate`, and do not seed the operational workspace. Run migrations from a workstation against Neon's direct (non-pooled) connection string; the service can use the pooled string. Both need `sslmode=require`. The application uses only transaction-scoped advisory locks, so Neon's transaction-mode pooler is compatible. Each instance opens at most 10 connections. Then bootstrap the first administrator with `pnpm admin:bootstrap` as described above. Neon's point-in-time restore covers recovery; take a branch or dump before each migration.
+
+**Firebase.** Add the service's `run.app` domain (and any custom domain) to the Firebase project's authorized domains.
+
 ## Data assumptions and limitations
 
 - The bundled data is simulated, and its figures are labelled in US dollars only so amounts always carry a unit. LASTMILE does not connect to external inventory systems; operational data enters through the forms and imports described above.
 - Policy thresholds, criticality tiers, the security score, and expiry rules are simulated defaults that need operational and pharmaceutical validation.
-- Forecasts use a transparent baseline method. Each forecast page shows a rolling-origin backtest of past fit, and the method benchmark compares it with simpler methods. On stable demand a long historical mean can match or beat it; the benchmark shows the measured comparison for your data. Day-of-week effects and automatic model selection are not implemented, and no future accuracy is claimed.
+- Forecasts choose among simple, transparent methods per series. Each forecast page shows a rolling-origin backtest of past fit, and the method benchmark compares the methods on your data. On the stable simulated network a fixed 90-day mean has lower pooled WAPE than the adaptive selection (held-out networks: 2.50%, 2.46% and 2.30% against 2.65%, 2.61% and 2.43%). The adaptive selection is used because it responds when demand changes and penalizes under-forecasts, which cause stockouts, more than over-forecasts. Day-of-week effects are not modelled, and no future accuracy is claimed.
 - The pessimistic estimate is a normal approximation. The calibration check compares it with a Monte Carlo bootstrap on past data; neither is a calibrated probability.
-- Redistribution uses heuristics, not a proven-optimal solver. The Sandbox allocation comparison shows each strategy's measured outcome, including where a simpler strategy does as well or better, and the plan in use typically makes more, smaller transfers, so its transport cost is higher.
+- Redistribution uses heuristics, not a proven-optimal solver. The Sandbox allocation comparison shows each strategy's measured outcome, including where a simpler strategy does as well or better. The plan in use typically makes more, smaller transfers, and its transport cost is roughly twice the priority heuristic's; on the simulated network about a third of that cost is safety-stock top-ups made after every shortage is served. Under a network-wide demand surge, allocating from the largest surplus did slightly better in simulation, but adding it as a candidate never changed which plan was chosen, so it was not added.
 - Policy changes apply to the workspace as a whole; there is no per-facility policy.
 - Travel times, transport costs, and supplier lead times are estimates from the records, not live tracking.
 - Briefings are generated on request. There is no background monitoring or scheduled job.
