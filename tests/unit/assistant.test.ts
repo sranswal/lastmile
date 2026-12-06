@@ -141,7 +141,7 @@ describe("Ask Lastmile", () => {
     const client = scripted([rateLimited, rateLimited]);
     const a = await askLastmile("Which facilities are most vulnerable?", context(), { client });
     expect(a.mode).toBe("deterministic");
-    expect(a.notice).toMatch(/quota/);
+    expect(a.notice).toMatch(/quota/i);
     expect(client.calls).toBe(2);
   });
 
@@ -192,6 +192,83 @@ describe("Ask Lastmile", () => {
     });
     expect(a.mode).toBe("gemini");
     expect(a.answer).toBe("I cannot change records.");
+  });
+
+  it("sends the model's own turn back unchanged so thought signatures are preserved", async () => {
+    const seen: unknown[][] = [];
+    const modelTurn = {
+      role: "model",
+      parts: [
+        { functionCall: { name: "get_network_overview", args: {} }, thoughtSignature: "sig-123" },
+      ],
+    };
+    let call = 0;
+    const client: ModelClient = {
+      model: "test-model",
+      async generate(req) {
+        seen.push(JSON.parse(JSON.stringify(req.contents)));
+        return call++ === 0
+          ? { functionCalls: [{ name: "get_network_overview", args: {} }], modelContent: modelTurn }
+          : { text: "Done." };
+      },
+    };
+    await askLastmile("Overview?", context(), { client });
+    expect(seen[1]![1]).toEqual(modelTurn);
+  });
+
+  it("passes the remaining time budget as the request deadline", async () => {
+    const deadlines: number[] = [];
+    let t = 1_000;
+    const client: ModelClient = {
+      model: "test-model",
+      async generate(req) {
+        deadlines.push(req.deadlineMs!);
+        t += 10_000;
+        return deadlines.length === 1
+          ? { functionCalls: [{ name: "get_network_overview", args: {} }] }
+          : { text: "Done." };
+      },
+    };
+    await askLastmile("Overview?", context(), { client, now: () => t });
+    expect(deadlines[0]).toBe(LIMITS.totalTimeoutMs);
+    expect(deadlines[1]).toBe(LIMITS.totalTimeoutMs - 10_000);
+  });
+
+  it("does not retry a deadline error and labels it as a deadline, not overload", async () => {
+    const deadline = Object.assign(new Error('{"error":{"status":"DEADLINE_EXCEEDED"}}'), {
+      status: 504,
+    });
+    const client = scripted([deadline, { text: "should not be reached" }]);
+    const a = await askLastmile("Which facilities are most vulnerable?", context(), { client });
+    expect(client.calls).toBe(1);
+    expect(a.mode).toBe("deterministic");
+    expect(a.notice).toMatch(/did not finish within the deadline \(DEADLINE_EXCEEDED\)/);
+  });
+
+  it("answers every tool call but refuses those beyond the per-round limit", async () => {
+    let second: unknown;
+    let call = 0;
+    const client: ModelClient = {
+      model: "test-model",
+      async generate(req) {
+        if (call++ === 1) second = req.contents[req.contents.length - 1];
+        return call === 1
+          ? {
+              functionCalls: Array.from({ length: LIMITS.maxToolCallsPerRound + 2 }, () => ({
+                name: "list_facilities",
+                args: {},
+              })),
+            }
+          : { text: "Done." };
+      },
+    };
+    const a = await askLastmile("List", context(), { client });
+    const parts = (
+      second as { parts: { functionResponse: { response: { data: { error?: string } } } }[] }
+    ).parts;
+    expect(parts).toHaveLength(LIMITS.maxToolCallsPerRound + 2);
+    expect(parts.filter((p) => p.functionResponse.response.data.error).length).toBe(2);
+    expect(a.toolsUsed).toHaveLength(LIMITS.maxToolCallsPerRound);
   });
 
   it("resolves ambiguous names to an error rather than guessing", () => {

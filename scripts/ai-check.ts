@@ -1,6 +1,11 @@
 import "dotenv/config";
 import { parseArgs } from "node:util";
-import { checkGeminiModel, createGeminiClient, geminiConfig } from "../src/server/ai/gemini";
+import {
+  checkGeminiModel,
+  classifyGeminiError,
+  createGeminiClient,
+  geminiConfig,
+} from "../src/server/ai/gemini";
 
 /*
  * Verifies the Gemini configuration without printing the key.
@@ -20,13 +25,14 @@ console.log(result.ok ? `OK  ${result.detail}` : `FAIL ${result.detail}`);
 if (!result.ok) process.exit(2);
 if (values.ping) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), 65_000);
   try {
     const reply = await createGeminiClient(cfg).generate({
       system: "Reply with the single word: ready",
       contents: [{ role: "user", parts: [{ text: "Status?" }] }],
       tools: [],
       signal: controller.signal,
+      deadlineMs: 60_000,
     });
     console.log(
       reply.text
@@ -34,9 +40,7 @@ if (values.ping) {
         : "FAIL empty generation response",
     );
   } catch (e) {
-    console.log(
-      `FAIL generation request (status ${(e as { status?: number }).status ?? "unknown"})`,
-    );
+    console.log(`FAIL generation request: ${classifyGeminiError(e)}`);
     process.exit(2);
   } finally {
     clearTimeout(timer);

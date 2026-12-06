@@ -1,4 +1,7 @@
+import { classifyGeminiError } from "./gemini";
 import { runTool, TOOLS, type ToolContext } from "./tools";
+
+const RETRY_DELAY_MS = 1_000;
 
 /*
  * Ask Lastmile. The model may only read verified figures through the allow-listed tools; it never
@@ -26,6 +29,11 @@ export interface FunctionDecl {
 export interface ModelReply {
   text?: string;
   functionCalls?: { name?: string; args?: unknown }[];
+  /**
+   * The model's turn exactly as returned. It is sent back unchanged so provider metadata on
+   * function-call parts (such as thought signatures) is preserved.
+   */
+  modelContent?: unknown;
 }
 
 export interface ModelClient {
@@ -35,6 +43,8 @@ export interface ModelClient {
     contents: Turn[];
     tools: FunctionDecl[];
     signal: AbortSignal;
+    /** Milliseconds left in the whole interaction; used as the request deadline. */
+    deadlineMs?: number;
   }): Promise<ModelReply>;
 }
 
@@ -51,7 +61,7 @@ export interface AssistantAnswer {
 export const LIMITS = {
   maxToolRounds: 5,
   maxToolCallsPerRound: 4,
-  totalTimeoutMs: 25_000,
+  totalTimeoutMs: 45_000,
   maxQuestionChars: 1_000,
   maxAnswerChars: 6_000,
   maxHistoryTurns: 6,
@@ -111,6 +121,8 @@ export async function askLastmile(
       opts.unavailableReason ?? "Gemini is not configured for this deployment.",
     );
 
+  const now = opts.now ?? Date.now;
+  const startedAt = now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LIMITS.totalTimeoutMs);
   const toolsUsed: string[] = [];
@@ -126,6 +138,7 @@ export async function askLastmile(
         contents,
         tools: DECLS,
         signal: controller.signal,
+        deadlineMs: LIMITS.totalTimeoutMs - (now() - startedAt),
       });
       const calls = (reply.functionCalls ?? []).filter((c) => typeof c?.name === "string");
       if (calls.length === 0) {
@@ -150,24 +163,41 @@ export async function askLastmile(
         };
       }
       if (round === LIMITS.maxToolRounds) break;
-      contents.push({
-        role: "model",
-        parts: calls
-          .slice(0, LIMITS.maxToolCallsPerRound)
-          .map((c) => ({ functionCall: { name: c.name!, args: c.args ?? {} } })),
-      });
+      const raw = reply.modelContent as { role?: string; parts?: unknown[] } | undefined;
+      contents.push(
+        raw && raw.role === "model" && Array.isArray(raw.parts)
+          ? (raw as Turn)
+          : {
+              role: "model",
+              parts: calls.map((c) => ({ functionCall: { name: c.name!, args: c.args ?? {} } })),
+            },
+      );
+      // Every call gets a response, in order. Calls beyond the per-round limit are refused, not run.
       const responses: Part[] = [];
-      for (const call of calls.slice(0, LIMITS.maxToolCallsPerRound)) {
+      calls.forEach((call, i) => {
+        if (i >= LIMITS.maxToolCallsPerRound) {
+          responses.push({
+            functionResponse: {
+              name: call.name!,
+              response: {
+                data: { error: "Too many tool calls in one step; ask for fewer at a time." },
+              },
+            },
+          });
+          return;
+        }
         const result = runTool(ctx, call.name!, call.args);
         toolsUsed.push(call.name!);
         for (const l of result.links) if (!links.has(l.href)) links.set(l.href, l);
         responses.push({ functionResponse: { name: call.name!, response: { data: result.data } } });
-      }
+      });
       contents.push({ role: "user", parts: responses });
     }
     return deterministicAnswer(q, ctx, "Gemini did not finish within the tool-call limit.");
   } catch (e) {
-    const reason = controller.signal.aborted ? "Gemini did not respond in time." : describeError(e);
+    const reason = controller.signal.aborted
+      ? "Gemini did not respond within LASTMILE's time limit."
+      : `${classifyGeminiError(e)}.`;
     return deterministicAnswer(q, ctx, reason);
   } finally {
     clearTimeout(timer);
@@ -188,22 +218,15 @@ async function callWithRetry(
     return await client.generate(req);
   } catch (e) {
     const status = (e as { status?: number }).status;
-    // One bounded retry for rate limiting or temporary unavailability.
-    if ((status === 429 || status === 503) && !req.signal.aborted) {
-      await new Promise((r) => setTimeout(r, 1_000));
-      return client.generate(req);
+    // One bounded retry for rate limiting or temporary unavailability, only if time remains.
+    // A 504 is not retried: it means the deadline was reached, and a retry would hit it again.
+    const left = (req.deadlineMs ?? Infinity) - RETRY_DELAY_MS;
+    if ((status === 429 || status === 503) && !req.signal.aborted && left > 5_000) {
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+      return client.generate({ ...req, deadlineMs: left });
     }
     throw e;
   }
-}
-
-function describeError(e: unknown): string {
-  const status = (e as { status?: number }).status;
-  if (status === 429) return "Gemini quota or rate limit reached.";
-  if (status === 401 || status === 403) return "Gemini rejected the configured credentials.";
-  if (status === 404) return "The configured Gemini model is not available.";
-  if (status && status >= 500) return "Gemini is temporarily unavailable.";
-  return "Gemini could not be reached.";
 }
 
 /** Labelled, template-based answer from the same verified tools. Used whenever Gemini is not used. */
