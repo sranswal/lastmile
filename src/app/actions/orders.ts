@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ForbiddenError } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { InventoryError } from "@/server/inventory/errors";
 import { loadNetworkSnapshot } from "@/server/analytics/network";
@@ -41,7 +41,7 @@ const done = (message: string): ActionState => {
 /** Raises a purchase order request from a current recommendation. Quantity may be adjusted by the officer. */
 export async function requestOrderAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const facilityId = z.string().uuid().parse(form.get("facilityId"));
     const medicineId = z.string().uuid().parse(form.get("medicineId"));
     const quantity = z.coerce.number().int().positive().parse(form.get("quantity"));
@@ -76,7 +76,7 @@ export async function requestOrderAction(_: ActionState, form: FormData): Promis
 
 export async function confirmOrderAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     await confirmOrder(getPool(), actor, {
       orderId: orderId.parse(form.get("orderId")),
       expectedOn: z.string().parse(form.get("expectedOn")),
@@ -90,7 +90,7 @@ export async function confirmOrderAction(_: ActionState, form: FormData): Promis
 
 export async function delayOrderAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     await markOrderDelayed(getPool(), actor, {
       orderId: orderId.parse(form.get("orderId")),
       note: z.string().trim().min(1).max(500).parse(form.get("note")),
@@ -107,7 +107,7 @@ export async function delayOrderAction(_: ActionState, form: FormData): Promise<
 
 export async function cancelOrderAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     await cancelOrder(getPool(), actor, {
       orderId: orderId.parse(form.get("orderId")),
       note: z
@@ -124,7 +124,7 @@ export async function cancelOrderAction(_: ActionState, form: FormData): Promise
 
 export async function receiveOrderAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const pool = getPool();
     const snapshot = await loadNetworkSnapshot(pool, { workspace: actor.workspace });
     const r = await receiveOrder(pool, actor, {

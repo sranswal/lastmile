@@ -1,4 +1,4 @@
-import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
+import type { Policy } from "../../domain/policy";
 import {
   planExpiryRescue,
   type RedistributionPlan,
@@ -10,7 +10,7 @@ import { partiesFromSnapshot } from "./plan";
 export function rescueFromSnapshot(
   snapshot: NetworkSnapshot,
   plan: RedistributionPlan,
-  policy: Policy = DEFAULT_POLICY,
+  policy: Policy = snapshot.policy,
 ): RescueOpportunity[] {
   return planExpiryRescue(
     {

@@ -3,11 +3,11 @@ import { updateCurrencyAction } from "@/app/actions/admin";
 import { Field, Panel } from "@/components/admin/fields";
 import { CapabilityList, GapList, SetupChecklist } from "@/components/admin/readiness-view";
 import { ActionForm } from "@/components/lifeline/action-form";
-import { DEFAULT_POLICY } from "@/domain/policy";
+
 import { fmtDateTime } from "@/lib/format";
-import { getReadiness, getSettings } from "@/server/analytics/load";
+import { getReadiness, getSettings, getSnapshot } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { recentAdminAudit } from "@/server/network/queries";
 
@@ -15,14 +15,14 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin" };
 
 export default async function AdminOverview() {
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const [readiness, settings, audit] = await Promise.all([
     getReadiness(),
     getSettings(),
     recentAdminAudit(getPool(), actor.workspace),
   ]);
   const canManage = can(actor, "network.manage");
-  const p = DEFAULT_POLICY;
+  const p = (await getSnapshot()).policy;
   return (
     <>
       {readiness.isEmpty ? (
@@ -106,7 +106,9 @@ export default async function AdminOverview() {
           ))}
         </dl>
         <p className="mt-2 text-xs text-slate-600">
-          Changing these values is a deployment-level decision, so they are read-only here.
+          <Link className="underline" href="/admin/policy">
+            Review or change the policy and its version history
+          </Link>
         </p>
       </Panel>
 

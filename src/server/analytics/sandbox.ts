@@ -425,7 +425,9 @@ function simulate(
   return { perPair, totals };
 }
 const ALLOCATION_LABELS: Record<AllocationStrategy, string> = {
-  lastmile: "LASTMILE (priority, best outcome)",
+  portfolio: "LASTMILE (best of candidate plans, in use)",
+  marginal: "Marginal benefit",
+  lastmile: "Priority heuristic (v1 baseline)",
   fcfs: "First come, first served",
   nearest: "Nearest feasible donor",
   largest_surplus: "Largest eligible surplus",
@@ -446,7 +448,14 @@ function compareAllocations(
   maxTransfers: number | null,
   policy: Policy,
 ): { outcomes: AllocationOutcome[]; notes: string[] } {
-  const ids: AllocationStrategy[] = ["lastmile", "fcfs", "nearest", "largest_surplus"];
+  const ids: AllocationStrategy[] = [
+    "portfolio",
+    "marginal",
+    "lastmile",
+    "fcfs",
+    "nearest",
+    "largest_surplus",
+  ];
   const outcomes = ids.map((id): AllocationOutcome => {
     const plan = planFromSnapshot(snapshot, policy, id);
     const inputs = strategyInputs(

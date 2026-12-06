@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_: Request, { params }: { params: Promise<{ kind: string }> }) {
   const { actor } = await getSession();
   if (!actor) return new Response("Unauthorized", { status: 401 });
+  if (actor.guest) return new Response("Not available to guests", { status: 403 });
   const kind = (await params).kind.replace(/\.csv$/, "");
   if (!isImportKind(kind)) return new Response("Not found", { status: 404 });
   const csv = toCsv(

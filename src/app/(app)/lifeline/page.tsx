@@ -7,7 +7,7 @@ import { fmtInt } from "@/lib/format";
 import { ListControls, Pager, paginate } from "@/components/ui/list-controls";
 import { INTERVENTION_TONE } from "@/components/lifeline/intervention-summary";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { getInterventions, getPlan, getSettings } from "@/server/analytics/load";
+import { getInterventions, getPlan, getSettings, getSnapshot } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listTransfers } from "@/server/transfers/queries";
@@ -38,6 +38,7 @@ export default async function LifelinePage({
   ]);
   const open = transfers.filter((t) => OPEN.includes(t.status));
   const closed = transfers.filter((t) => !OPEN.includes(t.status)).slice(0, 20);
+  const horizonDays = (await getSnapshot()).policy.horizonDays;
   const q = (sp.q ?? "").trim().toLowerCase();
   const summaryOf = (r: (typeof plan.recipients)[number]) =>
     interventions.get(`${r.recipient.id}|${r.medicine.id}`);
@@ -101,6 +102,61 @@ export default async function LifelinePage({
             </span>
           </p>
         </div>
+        {plan.selection && plan.selection.length > 1 ? (
+          <details className="mb-3 rounded-control border border-line bg-surface p-3 text-sm">
+            <summary className="cursor-pointer font-semibold text-forest-800">
+              How this plan was chosen
+            </summary>
+            <p className="mt-2 text-slate-600">
+              LASTMILE built {plan.selection.length} complete plans from the same records and
+              checks, and kept the one that leaves the least criticality-weighted unmet demand
+              (pessimistic projection, in days of each facility&apos;s own demand). Ties go to fewer
+              stockout days, then lower transport cost.
+            </p>
+            <table className="mt-2 w-full max-w-xl text-left text-sm">
+              <caption className="sr-only">Candidate plans compared</caption>
+              <thead className="text-xs text-slate-600">
+                <tr>
+                  <th scope="col" className="py-1 pr-3 font-normal">
+                    Plan
+                  </th>
+                  <th scope="col" className="py-1 pr-3 text-right font-normal">
+                    Weighted unmet (days)
+                  </th>
+                  <th scope="col" className="py-1 pr-3 text-right font-normal">
+                    Stockout days
+                  </th>
+                  <th scope="col" className="py-1 text-right font-normal">
+                    Transfers
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="tabular divide-y divide-line">
+                {plan.selection.map((c) => (
+                  <tr
+                    key={c.strategy}
+                    className={c.strategy === plan.strategy ? "font-semibold" : undefined}
+                  >
+                    <th scope="row" className="py-1 pr-3 font-normal">
+                      {c.strategy === "marginal" ? "Marginal benefit" : "Priority order (baseline)"}
+                      {c.strategy === plan.strategy ? " (kept)" : ""}
+                    </th>
+                    <td className="py-1 pr-3 text-right">
+                      {c.objective.weightedUnmetDays.toFixed(1)}
+                    </td>
+                    <td className="py-1 pr-3 text-right">{c.objective.stockoutDays}</td>
+                    <td className="py-1 text-right">{c.objective.transfers}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-slate-600">
+              Marginal benefit gives scarce stock to the transfer that removes the most weighted
+              shortage anywhere in the network, sized to the shortfall, and only then rebuilds
+              safety stock. It usually makes more, smaller transfers, so transport cost is higher.
+            </p>
+          </details>
+        ) : null}
         {plan.recipients.length > 0 ? (
           <>
             <p className="mb-2 flex flex-wrap items-center gap-2 text-sm">
@@ -156,6 +212,7 @@ export default async function LifelinePage({
                 key={`${r.recipient.id}-${r.medicine.id}`}
                 plan={r}
                 summary={summaryOf(r)}
+                horizonDays={horizonDays}
                 currency={settings.currency}
                 renderAction={(p) => <ProposalAction proposal={p} actor={actor} active={open} />}
               />

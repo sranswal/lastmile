@@ -108,6 +108,8 @@ describe("allocation benchmark", () => {
     const b = runSandbox(records(), scenario);
     expect(a.allocation).toEqual(b.allocation);
     expect(a.allocation!.map((o) => o.id)).toEqual([
+      "portfolio",
+      "marginal",
       "lastmile",
       "fcfs",
       "nearest",

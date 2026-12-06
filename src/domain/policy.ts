@@ -4,6 +4,8 @@
  * Every analytical result records the policy version it was computed with.
  */
 
+import { SCORE_BANDS, SCORE_POLICY, SCORE_WEIGHTS, type DimensionId } from "./score";
+
 export type Tier = 1 | 2 | 3;
 
 export interface TierPolicy {
@@ -17,6 +19,11 @@ export interface TierPolicy {
 
 export interface Policy {
   version: string;
+  /**
+   * "adaptive" chooses the demand method per facility and medicine from past-window accuracy;
+   * "weighted" always uses the exponentially weighted estimate.
+   */
+  demandModel: "adaptive" | "weighted";
   horizonDays: number;
   /** Observation window used to estimate demand. */
   historyWindowDays: number;
@@ -57,10 +64,22 @@ export interface Policy {
   reviewPeriodDays: number;
   /** Transit time above which a recipient's supply route counts as hard to reach. */
   slowRouteHours: number;
+  /** Medicine Security Score parameters. */
+  score: {
+    version: string;
+    weights: Record<DimensionId, number>;
+    provisionalBelowCoverage: number;
+    unavailableBelowCoverage: number;
+    fullCoverDays: number;
+    criticalCoverDays: number;
+    fullAlternativeSources: number;
+    bands: { secure: number; watch: number; atRisk: number };
+  };
 }
 
 export const DEFAULT_POLICY: Policy = {
-  version: "sim-policy-v1",
+  version: "sim-policy-v2",
+  demandModel: "adaptive",
   horizonDays: 28,
   historyWindowDays: 90,
   ewmaHalfLifeDays: 10,
@@ -88,4 +107,5 @@ export const DEFAULT_POLICY: Policy = {
   limitedSourceCount: 1,
   slowRouteHours: 6,
   reviewPeriodDays: 30,
+  score: { ...SCORE_POLICY, weights: { ...SCORE_WEIGHTS }, bands: { ...SCORE_BANDS } },
 };

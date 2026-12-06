@@ -7,6 +7,7 @@ import { getPlan, getProcurement, getSnapshot } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listTransfers } from "@/server/transfers/queries";
+import { allow as allowRate, GUEST_LIMITS } from "@/server/rate-limit";
 
 const Input = z.object({
   question: z.string().trim().min(1).max(1000),
@@ -53,6 +54,24 @@ export async function askAction(input: {
     listTransfers(getPool(), actor.workspace),
   ]);
   const ctx = { actor, snapshot, plan, procurement, transfers };
+  if (actor.guest) {
+    // Guests never reach Gemini, so they cannot consume the deployment's model quota.
+    if (!allowRate(`guest-ask:${actor.userId}`, GUEST_LIMITS.questionsPerMinute, 60_000))
+      return {
+        mode: "deterministic",
+        model: null,
+        answer: "Too many questions in the last minute. Try again shortly.",
+        notice: null,
+        toolsUsed: [],
+        links: [],
+      };
+    return askLastmile(parsed.data.question, ctx, {
+      client: null,
+      history: parsed.data.history.map((h) => ({ role: h.role, parts: [{ text: h.text }] })),
+      unavailableReason:
+        "Guest exploration uses the built-in summary; Gemini is available to signed-in members only.",
+    });
+  }
   const cfg = geminiConfig();
   const history: Turn[] = parsed.data.history.map((h) => ({
     role: h.role,

@@ -1,4 +1,4 @@
-import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
+import type { Policy } from "../../domain/policy";
 import { recommendProcurement, type ProcurementRecommendation } from "../../domain/procurement";
 import type { RedistributionPlan } from "../../domain/redistribution";
 import type { NetworkSnapshot, PairAssessment } from "./network";
@@ -15,7 +15,7 @@ const URGENCY_RANK = { emergency: 3, order_now: 2, order_soon: 1, planned: 0 } a
 export function procurementFromSnapshot(
   snapshot: NetworkSnapshot,
   plan: RedistributionPlan,
-  policy: Policy = DEFAULT_POLICY,
+  policy: Policy = snapshot.policy,
 ): ProcurementItem[] {
   const planByPair = new Map(plan.recipients.map((r) => [`${r.recipient.id}|${r.medicine.id}`, r]));
   const items: ProcurementItem[] = [];

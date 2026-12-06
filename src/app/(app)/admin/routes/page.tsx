@@ -5,7 +5,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { fmtDuration, fmtMoney } from "@/lib/format";
 import { getSettings } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listFacilities, listRoutes } from "@/server/network/queries";
 
@@ -18,7 +18,7 @@ export default async function RoutesPage({
   searchParams: Promise<{ facility?: string }>;
 }) {
   const { facility } = await searchParams;
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const pool = getPool();
   const [routes, facilities, settings] = await Promise.all([
     listRoutes(pool, actor.workspace),

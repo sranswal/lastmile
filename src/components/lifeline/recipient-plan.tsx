@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { DonorDecision, RecipientPlan, TransferProposal } from "@/domain/redistribution";
-import { DEFAULT_POLICY } from "@/domain/policy";
 import { fmtInt } from "@/lib/format";
 import type { InterventionSummary } from "@/domain/intervention";
 import { InterventionSummaryPanel } from "./intervention-summary";
@@ -42,7 +41,9 @@ export function RecipientPlanView({
   renderAction,
   currency,
   summary,
+  horizonDays,
 }: {
+  horizonDays: number;
   plan: RecipientPlan;
   currency: string | null;
   /** The consolidated plan; when given it replaces the plain quantity summary. */
@@ -51,7 +52,7 @@ export function RecipientPlanView({
   /** Renders the workflow control for a proposal (for example, submit for approval). */
   renderAction?: (p: TransferProposal) => React.ReactNode;
 }) {
-  const horizon = DEFAULT_POLICY.horizonDays;
+  const horizon = horizonDays;
   const unit = plan.medicine.unit;
   const order = { selected: 0, alternative: 1, rejected: 2 } as const;
   const decisions = [...plan.decisions].sort(

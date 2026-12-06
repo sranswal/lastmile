@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function SignOutButton() {
+export function SignOutButton({ label = "Sign out" }: { label?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
@@ -18,7 +18,7 @@ export function SignOutButton() {
       }}
       className="mt-2 underline underline-offset-2 hover:text-white"
     >
-      {busy ? "Signing out…" : "Sign out"}
+      {busy ? "Signing out…" : label}
     </button>
   );
 }

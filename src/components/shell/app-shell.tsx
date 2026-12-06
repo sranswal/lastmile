@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { MobileNav } from "./mobile-nav";
 import { NavLinks } from "./nav-links";
 import { UserPanel, type ShellUser } from "./user-panel";
@@ -11,7 +12,10 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
       >
         Skip to main content
       </a>
-      <MobileNav account={<UserPanel user={user} idSuffix="-mobile" />} />
+      <MobileNav
+        guest={Boolean(user.guestUntil)}
+        account={<UserPanel user={user} idSuffix="-mobile" />}
+      />
       <aside className="no-print hidden flex-col bg-forest-900 text-white md:sticky md:top-0 md:flex md:h-dvh">
         <div className="flex flex-col px-5 py-5">
           <span className="font-display text-xl font-extrabold tracking-wide">
@@ -20,12 +24,20 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
           <span className="text-xs text-forest-100/80">Predictive Medicine Security Network</span>
         </div>
         <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 pb-3">
-          <NavLinks />
+          <NavLinks guest={Boolean(user.guestUntil)} />
         </nav>
         <UserPanel user={user} />
       </aside>
       <div className="min-w-0">
-        {user.workspace === "exploration" ? (
+        {user.guestUntil ? (
+          <p className="no-print border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-center text-xs text-warning md:px-8">
+            Guest exploration: a simulated network, read only. Nothing you do is saved, and no
+            operational records are reachable.{" "}
+            <Link href="/sign-in" className="underline">
+              Healthcare staff sign in here
+            </Link>
+          </p>
+        ) : user.workspace !== "operational" ? (
           <p className="no-print border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-center text-xs text-warning md:px-8">
             Exploration workspace: all facilities, stock, and history here are simulated and
             isolated from operational records.

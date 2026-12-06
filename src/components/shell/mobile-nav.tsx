@@ -10,7 +10,13 @@ import { NAV_ITEMS } from "./nav-config";
  * navigation in a modal dialog. The native dialog traps focus, closes on Escape, and makes the
  * page behind it inert; focus returns to the menu button when it closes.
  */
-export function MobileNav({ account }: { account: React.ReactNode }) {
+export function MobileNav({
+  account,
+  guest = false,
+}: {
+  account: React.ReactNode;
+  guest?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
@@ -74,7 +80,7 @@ export function MobileNav({ account }: { account: React.ReactNode }) {
               if ((e.target as HTMLElement).closest("a")) dialog.current?.close();
             }}
           >
-            <NavLinks compact />
+            <NavLinks compact guest={guest} />
           </nav>
           {account}
         </div>

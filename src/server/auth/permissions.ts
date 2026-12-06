@@ -65,6 +65,8 @@ export interface Actor {
   email: string;
   workspace: string;
   grants: Grant[];
+  /** A guest exploring the in-memory simulated network. Never a member, never able to write. */
+  guest?: boolean;
 }
 
 export class ForbiddenError extends Error {

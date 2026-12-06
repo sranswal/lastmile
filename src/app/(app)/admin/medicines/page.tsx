@@ -8,7 +8,7 @@ import { Field, FieldRow, Panel, Select } from "@/components/admin/fields";
 import { ActionForm } from "@/components/lifeline/action-form";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listMedicines, type MedicineRow } from "@/server/network/queries";
 
@@ -113,7 +113,7 @@ function MedicineFields({ m, scope }: { m?: MedicineRow; scope: string }) {
 }
 
 export default async function MedicinesPage() {
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const medicines = await listMedicines(getPool(), actor.workspace);
   const canManage = can(actor, "network.manage");
   return (

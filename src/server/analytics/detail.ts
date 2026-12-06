@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
-import { addDays } from "../../lib/dates";
+import { addDays, diffDays } from "../../lib/dates";
+import type { NetworkSnapshot } from "./network";
 
 export interface HistoryPoint {
   day: string;
@@ -87,5 +88,42 @@ export async function loadPairDetail(
       status: o.status,
       supplier: o.supplier,
     })),
+  };
+}
+
+/** The same detail read from a snapshot's records, for the in-memory guest network. */
+export function pairDetailFromSnapshot(
+  snapshot: NetworkSnapshot,
+  args: { facilityId: string; medicineId: string; historyDays: number },
+): Awaited<ReturnType<typeof loadPairDetail>> {
+  const key = `${args.facilityId}|${args.medicineId}`;
+  const since = addDays(snapshot.asOf, -args.historyDays);
+  return {
+    history: (snapshot.records.observations.get(key) ?? [])
+      .filter((o) => o.day >= since)
+      .map((o) => ({ day: o.day, quantity: o.quantity, status: o.status })),
+    batches: (snapshot.batches.get(key) ?? [])
+      .filter((b) => b.onHand > 0)
+      .sort((a, b) => a.expiryDate.localeCompare(b.expiryDate) || a.id - b.id)
+      .map((b) => ({
+        id: b.id,
+        batchNumber: b.batchNumber ?? `#${b.id}`,
+        expiryDate: b.expiryDate,
+        status: b.status,
+        onHand: b.onHand,
+        reserved: b.reserved,
+        quarantined: b.quarantined,
+        daysToExpiry: diffDays(snapshot.asOf, b.expiryDate),
+      })),
+    orders: (snapshot.records.orders.get(key) ?? [])
+      .filter((o) => o.status === "confirmed" || o.status === "delayed")
+      .map((o) => ({
+        id: o.id,
+        poNumber: `PO-${o.id}`,
+        quantity: o.quantity,
+        expectedOn: o.expectedOn,
+        status: o.status,
+        supplier: "Simulated supplier",
+      })),
   };
 }

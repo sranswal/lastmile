@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 /** Every page in this group requires a signed-in user with a membership in the active workspace. */
 export default async function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor();
-  const { user } = await getSession();
+  const { user, guest } = await getSession();
   return (
     <AppShell
       user={{
@@ -14,6 +14,7 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
         workspace: actor.workspace,
         workspaces: user?.workspaces ?? [actor.workspace],
         roles: [...new Set(actor.grants.map((g) => g.role))],
+        guestUntil: guest ? guest.expires.toISOString() : null,
       }}
     >
       {children}

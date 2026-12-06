@@ -9,7 +9,7 @@ import { ActionForm } from "@/components/lifeline/action-form";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { FACILITY_TYPE_LABEL, fmtInt } from "@/lib/format";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { FACILITY_TYPES } from "@/server/network/master-data";
 import { listFacilities, type FacilityRow } from "@/server/network/queries";
@@ -80,7 +80,7 @@ function FacilityFields({ f, scope }: { f?: FacilityRow; scope: string }) {
 }
 
 export default async function FacilitiesPage() {
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const facilities = await listFacilities(getPool(), actor.workspace);
   const canManage = can(actor, "network.manage");
   return (

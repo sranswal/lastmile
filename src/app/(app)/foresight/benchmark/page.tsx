@@ -8,7 +8,8 @@ export const metadata = { title: "Forecast method benchmark" };
 
 export default async function BenchmarkPage() {
   const [b, snapshot] = await Promise.all([getForecastBenchmark(), getSnapshot()]);
-  const lm = b.pooled.find((m) => m.method === "lastmile");
+  const lm = b.pooled.find((m) => m.method === "adaptive");
+  const weighted = b.pooled.find((m) => m.method === "lastmile");
   const best = [...b.pooled].sort((x, y) => (x.mae ?? Infinity) - (y.mae ?? Infinity))[0];
   const wins = Object.entries(b.wins).sort((x, y) => y[1] - x[1]);
   return (
@@ -29,7 +30,7 @@ export default async function BenchmarkPage() {
             workspace&apos;s own history
           </p>
         </div>
-        {snapshot.workspace === "exploration" ? <DataStateTag state="simulated" /> : null}
+        {snapshot.workspace !== "operational" ? <DataStateTag state="simulated" /> : null}
       </header>
 
       {b.series === 0 ? (
@@ -43,9 +44,12 @@ export default async function BenchmarkPage() {
             <h2 className="mb-2 font-display text-base font-semibold text-forest-900">Result</h2>
             <p>
               Over {b.series} facility-medicine series,{" "}
-              {best && lm && best.method === "lastmile"
-                ? "the LASTMILE estimate had the lowest pooled error."
-                : `${best?.label} had a lower pooled error than the LASTMILE estimate (MAE ${best?.mae?.toFixed(1)} vs ${lm?.mae?.toFixed(1)} per ${b.windowDays}-day window).`}{" "}
+              {best && lm && best.method === "adaptive"
+                ? "adaptive selection (the method in use) had the lowest pooled error."
+                : `${best?.label} had a lower pooled error than adaptive selection, the method in use (WAPE ${((best?.wape ?? 0) * 100).toFixed(2)}% vs ${((lm?.wape ?? 0) * 100).toFixed(2)}%).`}{" "}
+              {lm && weighted
+                ? `Adaptive selection ${lm.wape !== null && weighted.wape !== null && lm.wape < weighted.wape ? "improved on" : "did not improve on"} the weighted estimate used before (WAPE ${((weighted.wape ?? 0) * 100).toFixed(2)}%), with bias ${lm.bias?.toFixed(2)} vs ${weighted.bias?.toFixed(2)} units per window.`
+                : ""}{" "}
               Lowest error by series:{" "}
               {wins
                 .map(([m, n]) => `${b.pooled.find((p) => p.method === m)?.label ?? m} ${n}`)
@@ -53,10 +57,12 @@ export default async function BenchmarkPage() {
               .
             </p>
             <p className="mt-2 text-slate-600">
-              The LASTMILE estimate also reacts to demand surges (it switches to the recent 7-day
-              mean when demand rises sharply). A stable series favours longer averages; a surge
-              favours faster ones. These figures describe past fit on this data, not future
-              accuracy, and they are not a clinical validation.
+              Adaptive selection is scored here on held-out windows: at each origin it chooses a
+              method using only earlier windows, so the comparison is fair. It prefers simpler
+              methods, weights under-forecasts more, and never goes below the surge-aware estimate
+              when demand is rising, which a fixed long average cannot do. A stable series favours
+              long averages. These figures describe past fit on this data, not future accuracy, and
+              are not a clinical validation.
             </p>
           </section>
 

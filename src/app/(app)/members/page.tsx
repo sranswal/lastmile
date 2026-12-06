@@ -3,14 +3,14 @@ import { InviteForm } from "@/components/members/invite-form";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ROLE_LABEL } from "@/lib/labels";
 import { rolesGrantableBy } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Members" };
 
 export default async function MembersPage() {
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const pool = getPool();
   const isNetworkAdmin = actor.grants.some((g) => g.role === "network_administrator");
   const adminFacilities = actor.grants

@@ -1,4 +1,4 @@
-import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
+import type { Policy } from "../../domain/policy";
 import {
   findAtRiskBatches,
   RESCUE_LOOKAHEAD_DAYS,
@@ -52,7 +52,7 @@ function bucket(list: AtRiskBatch[], horizonDays: number): ExpiryBucket {
 export function expiryExposure(
   snapshot: NetworkSnapshot,
   rescue: RescueOpportunity[],
-  policy: Policy = DEFAULT_POLICY,
+  policy: Policy = snapshot.policy,
 ): ExpiryExposure {
   const input = {
     asOf: snapshot.asOf,

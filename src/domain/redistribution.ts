@@ -61,8 +61,14 @@ export interface Party {
  *   fcfs             shortages in queue order (facility code), first useful donor in list order
  *   nearest          priority order; the useful donor with the shortest transit
  *   largest_surplus  priority order; the useful donor able to release the most units
+ *   marginal         network-wide: the transfer that removes the most criticality-weighted unmet
+ *                    demand goes first, sized to the shortfall; safety stock is topped up afterwards
+ *   portfolio        builds the marginal and priority plans and keeps the one with less weighted
+ *                    unmet demand (then fewer stockout days, then lower transport cost)
+ * "lastmile" is the original priority heuristic, kept as a named baseline.
  */
-export type AllocationStrategy = "lastmile" | "fcfs" | "nearest" | "largest_surplus";
+export type AllocationStrategy =
+  "lastmile" | "fcfs" | "nearest" | "largest_surplus" | "marginal" | "portfolio";
 
 export interface PlanInput {
   asOf: string;
@@ -249,6 +255,20 @@ export interface RedistributionPlan {
   asOf: string;
   solver: { method: string; status: "heuristic"; note: string };
   recipients: RecipientPlan[];
+  /** Strategy that produced the plan, and the candidates compared when several were built. */
+  strategy?: AllocationStrategy;
+  selection?: { strategy: AllocationStrategy; objective: PlanObjective }[];
+}
+
+/** Planning objective, lower is better, compared in this order. */
+export interface PlanObjective {
+  /** Sum over shortages of criticality weight x pessimistic unmet units / daily demand. */
+  weightedUnmetDays: number;
+  /** Facility-medicine days at zero stock in the pessimistic projections. */
+  stockoutDays: number;
+  /** Known transport cost of the proposed transfers. */
+  transportCost: number;
+  transfers: number;
 }
 
 const HOURS = 24;
@@ -663,7 +683,69 @@ function classify(
   return null;
 }
 
+const PORTFOLIO: AllocationStrategy[] = ["marginal", "lastmile"];
+
+/**
+ * Scores a plan on the deterministic pessimistic projections, over every party with a projected
+ * stockout (a party the plan does not serve keeps its unserved shortfall).
+ */
+export function planObjective(input: PlanInput, plan: RedistributionPlan): PlanObjective {
+  const served = new Map(plan.recipients.map((r) => [`${r.recipient.id}|${r.medicine.id}`, r]));
+  let weighted = 0;
+  let days = 0;
+  for (const p of input.parties) {
+    const a = p.assessment;
+    if (a.pessimisticStockoutInDays === null || !a.demand.dailyDemand) continue;
+    const r = served.get(`${p.facility.id}|${p.medicine.id}`);
+    const unmet = r ? r.residual.pessimistic.unmetUnits : (a.pessimisticUnmetUnits ?? 0);
+    const balances = r
+      ? r.residual.pessimistic.endBalances
+      : a.projection.map((x) => x.pessimistic);
+    weighted += (input.policy.criticalityWeight[p.medicine.tier] * unmet) / a.demand.dailyDemand;
+    days += balances.filter((b) => b <= 0).length;
+  }
+  const proposals = plan.recipients.flatMap((r) => r.proposals);
+  return {
+    weightedUnmetDays: Math.round(weighted * 100) / 100,
+    stockoutDays: days,
+    transportCost: proposals.reduce((s, p) => s + (p.route.cost ?? 0), 0),
+    transfers: proposals.length,
+  };
+}
+
+const better = (a: PlanObjective, b: PlanObjective) =>
+  a.weightedUnmetDays < b.weightedUnmetDays - 0.01 ||
+  (Math.abs(a.weightedUnmetDays - b.weightedUnmetDays) <= 0.01 &&
+    (a.stockoutDays < b.stockoutDays ||
+      (a.stockoutDays === b.stockoutDays &&
+        (a.transportCost < b.transportCost ||
+          (a.transportCost === b.transportCost && a.transfers < b.transfers)))));
+
 export function planRedistribution(input: PlanInput): RedistributionPlan {
+  if ((input.allocation ?? "portfolio") === "portfolio") {
+    const candidates = PORTFOLIO.map((allocation) => {
+      const plan = planWith({ ...input, allocation });
+      return { allocation, plan, objective: planObjective(input, plan) };
+    });
+    // Ties keep the earlier candidate, so the order of PORTFOLIO is the deterministic tie-break.
+    const best = candidates.reduce((x, y) => (better(y.objective, x.objective) ? y : x));
+    return {
+      ...best.plan,
+      solver: {
+        method:
+          best.allocation === "marginal"
+            ? "Marginal-benefit allocation, chosen after comparing candidate plans"
+            : "Priority-ordered greedy heuristic, chosen after comparing candidate plans",
+        status: "heuristic",
+        note: "Candidate plans are compared on criticality-weighted unmet demand, then stockout days, then transport cost. Feasible and explainable, not proven optimal.",
+      },
+      selection: candidates.map((c) => ({ strategy: c.allocation, objective: c.objective })),
+    };
+  }
+  return planWith(input);
+}
+
+function planWith(input: PlanInput): RedistributionPlan {
   const { policy, asOf, now } = input;
   const strategy = input.allocation ?? "lastmile";
   const nowOffsetHours = (now.getTime() - Date.parse(`${asOf}T00:00:00Z`)) / 3_600_000;
@@ -720,7 +802,13 @@ export function planRedistribution(input: PlanInput): RedistributionPlan {
         );
         return { recipient, need, priority };
       })
-      .filter((c) => c.need > 0)
+      .filter(
+        (c) =>
+          c.need > 0 ||
+          // The marginal strategy sizes from the projected shortfall, which can exceed the quantity
+          // need when confirmed supply arrives after the stockout.
+          (strategy === "marginal" && (c.recipient.assessment.pessimisticUnmetUnits ?? 0) > 0.5),
+      )
       .sort((a, b) =>
         strategy === "fcfs"
           ? a.recipient.facility.code.localeCompare(b.recipient.facility.code)
@@ -730,196 +818,320 @@ export function planRedistribution(input: PlanInput): RedistributionPlan {
             a.recipient.facility.code.localeCompare(b.recipient.facility.code),
       );
 
-    for (const { recipient, need, priority } of candidates) {
-      const a = recipient.assessment;
-      const extras: ProjectionSupply[] = [];
-      const proposals: TransferProposal[] = [];
-      const decisions = new Map<string, DonorDecision>();
-      const donors = group
+    type Useful = {
+      donor: Party;
+      e: Extract<Evaluation, { ok: true }>;
+      outcome: Outcome;
+      pessAfter: ProjectionSummary;
+    };
+    interface RState {
+      recipient: Party;
+      need: number;
+      priority: Priority;
+      extras: ProjectionSupply[];
+      proposals: TransferProposal[];
+      decisions: Map<string, DonorDecision>;
+      donors: Party[];
+      remaining: number;
+      stockoutHours: number | null;
+      beforeExp: ProjectionSummary;
+      beforePess: ProjectionSummary;
+      safetyBreached: boolean;
+      initialShortfall: number;
+    }
+    const states: RState[] = candidates.map(({ recipient, need, priority }) => ({
+      recipient,
+      need,
+      priority,
+      extras: [],
+      proposals: [],
+      decisions: new Map(),
+      donors: group
         .filter((d) => d.facility.id !== recipient.facility.id)
-        .sort((x, y) => x.facility.code.localeCompare(y.facility.code));
-      let remaining = need;
-      const stockoutHours = hoursToStockout(ctx, a);
-      const beforeExp = summarize(project(ctx, recipient, { pessimistic: false }));
-      const beforePess = summarize(project(ctx, recipient, { pessimistic: true }));
-      const safetyBreached = a.safetyStockBreachDay !== null;
+        .sort((x, y) => x.facility.code.localeCompare(y.facility.code)),
+      remaining: need,
+      stockoutHours: hoursToStockout(ctx, recipient.assessment),
+      beforeExp: summarize(project(ctx, recipient, { pessimistic: false })),
+      beforePess: summarize(project(ctx, recipient, { pessimistic: true })),
+      safetyBreached: recipient.assessment.safetyStockBreachDay !== null,
+      initialShortfall: recipient.assessment.pessimisticUnmetUnits ?? 0,
+    }));
 
-      for (let guard = 0; guard < donors.length && remaining > 0; guard++) {
-        const evaluated = donors
-          .filter((d) => !proposals.some((p) => p.donor.id === d.facility.id))
-          .map((donor) => ({
+    /** Feasible, useful options for one recipient, each sized up to `cap`. Records rejections. */
+    const optionsFor = (st: RState, cap: number, only?: Party[]): Useful[] => {
+      const evaluated = (only ?? st.donors)
+        .filter((d) => !st.proposals.some((p) => p.donor.id === d.facility.id))
+        .map((donor) => ({
+          donor,
+          e: evaluateDonor(
+            ctx,
             donor,
-            e: evaluateDonor(
-              ctx,
-              donor,
-              recipient,
-              input.routes,
-              remaining,
-              removalsFor(donor.facility.id),
-              extras,
-            ),
-          }));
-        for (const { donor, e } of evaluated) {
-          if (!e.ok)
-            decisions.set(donor.facility.id, {
-              donor: donor.facility,
-              status: "rejected",
-              code: e.code,
-              detail: e.detail,
-            });
-        }
-        const options = evaluated
-          .filter((x): x is { donor: Party; e: Extract<Evaluation, { ok: true }> } => x.e.ok)
-          .map((x) => {
-            const t = x.e.transfer;
-            const pessAfter = summarize(
-              project(ctx, recipient, {
-                pessimistic: true,
-                extraSupplies: [...extras, ...transferSupplies(ctx, t)],
-              }),
-            );
-            const outcome = classify(beforePess, pessAfter, safetyBreached);
-            return { ...x, outcome, pessAfter };
+            st.recipient,
+            input.routes,
+            cap,
+            removalsFor(donor.facility.id),
+            st.extras,
+          ),
+        }));
+      for (const { donor, e } of evaluated) {
+        if (!e.ok)
+          st.decisions.set(donor.facility.id, {
+            donor: donor.facility,
+            status: "rejected",
+            code: e.code,
+            detail: e.detail,
           });
-        const useful = options.filter((o) => o.outcome !== null);
-        for (const o of options.filter((o) => o.outcome === null)) {
-          decisions.set(o.donor.facility.id, {
-            donor: o.donor.facility,
+      }
+      const useful: Useful[] = [];
+      for (const x of evaluated) {
+        if (!x.e.ok) continue;
+        const pessAfter = summarize(
+          project(ctx, st.recipient, {
+            pessimistic: true,
+            extraSupplies: [...st.extras, ...transferSupplies(ctx, x.e.transfer)],
+          }),
+        );
+        const outcome = classify(st.beforePess, pessAfter, st.safetyBreached);
+        if (outcome === null) {
+          st.decisions.set(x.donor.facility.id, {
+            donor: x.donor.facility,
             status: "rejected",
             code: "no_benefit",
             detail:
               "A feasible transfer would arrive too late or too small to change the recipient's projected shortfall.",
           });
-        }
-        if (useful.length === 0) break;
-        useful.sort((x, y) =>
-          strategy === "fcfs"
-            ? x.donor.facility.code.localeCompare(y.donor.facility.code)
-            : strategy === "nearest"
-              ? x.e.transfer.route.hours - y.e.transfer.route.hours ||
-                x.donor.facility.code.localeCompare(y.donor.facility.code)
-              : strategy === "largest_surplus"
-                ? y.e.quantity - x.e.quantity ||
-                  x.donor.facility.code.localeCompare(y.donor.facility.code)
-                : OUTCOME_RANK[y.outcome!] - OUTCOME_RANK[x.outcome!] ||
-                  x.e.transfer.totalHours - y.e.transfer.totalHours ||
-                  (x.e.transfer.route.cost ?? Infinity) - (y.e.transfer.route.cost ?? Infinity) ||
-                  x.donor.facility.code.localeCompare(y.donor.facility.code),
-        );
-        const chosen = useful[0]!;
-        const t = chosen.e.transfer;
-        const qty = chosen.e.quantity;
+        } else useful.push({ donor: x.donor, e: x.e, outcome, pessAfter });
+      }
+      return useful;
+    };
 
-        const donorRem = removalsFor(t.donor.facility.id);
-        const checked = assessTransfer(ctx, t, donorRem, extras);
-        const supplies = transferSupplies(ctx, t);
-        const afterExp = summarize(
-          project(ctx, recipient, { pessimistic: false, extraSupplies: [...extras, ...supplies] }),
-        );
-        const afterPess = chosen.pessAfter;
-        const deadline = interventionDeadline(
+    /** Turns a chosen option into a proposal and claims its units. */
+    const commit = (st: RState, chosen: Useful, selectedBy: string) => {
+      const recipient = st.recipient;
+      const extras = st.extras;
+      const t = chosen.e.transfer;
+      const qty = chosen.e.quantity;
+      const donorRem = removalsFor(t.donor.facility.id);
+      const checked = assessTransfer(ctx, t, donorRem, extras);
+      const supplies = transferSupplies(ctx, t);
+      const afterExp = summarize(
+        project(ctx, recipient, { pessimistic: false, extraSupplies: [...extras, ...supplies] }),
+      );
+      const afterPess = chosen.pessAfter;
+      const stockoutHours = st.stockoutHours;
+      const deadline = interventionDeadline(
+        {
+          hoursToPessimisticStockout: stockoutHours,
+          approvalHours: policy.approvalHours,
+          dispatchPrepHours: policy.dispatchPrepHours,
+          deliveryHours: t.route.hours,
+          bufferHours: policy.tiers[recipient.medicine.tier].bufferHours,
+        },
+        policy,
+      );
+      const arrivesInTime = stockoutHours === null || t.totalHours <= stockoutHours;
+      const outcome = chosen.outcome;
+      const donorSummary = (r: ProjectionResult) => ({
+        ...summarize(r),
+        safetyStock: t.donor.assessment.safetyStock ?? 0,
+      });
+      const unit = recipient.medicine.unit;
+      const rationale: string[] = [
+        `${t.donor.facility.name} can release ${qty} ${unit}s and still hold its safety stock under pessimistic demand.`,
+        selectedBy.replace("{n}", String(st.donors.length)),
+        outcome === "prevents_stockout"
+          ? `Arrives in about ${t.totalHours.toFixed(1)} h, before the pessimistic stockout${stockoutHours === null ? "" : ` in ${stockoutHours.toFixed(1)} h`}.`
+          : outcome === "delays_stockout"
+            ? "Delays the stockout but does not remove it within the horizon."
+            : outcome === "reduces_shortfall"
+              ? `Arrives after the projected stockout (${stockoutHours === null ? "n/a" : `${stockoutHours.toFixed(1)} h`}). It reduces the shortfall but does not prevent the stockout.`
+              : "Restores the recipient's safety stock.",
+      ];
+      if (!arrivesInTime && outcome !== "reduces_shortfall")
+        rationale.push("Timing is tight: arrival is later than the pessimistic stockout estimate.");
+      const unitCost = t.donor.batches.find((b) => b.id === t.lines[0]?.batchId)?.unitCost ?? null;
+      st.proposals.push({
+        id: `${asOf}:${t.donor.facility.code}>${recipient.facility.code}:${recipient.medicine.code}:${st.proposals.length + 1}`,
+        medicine: recipient.medicine,
+        donor: t.donor.facility,
+        recipient: recipient.facility,
+        lines: t.lines,
+        quantity: qty,
+        route: { hours: t.route.hours, cost: t.route.cost, note: t.route.note },
+        timing: {
+          approvalHours: policy.approvalHours,
+          dispatchPrepHours: policy.dispatchPrepHours,
+          transitHours: t.route.hours,
+          totalHours: t.totalHours,
+          arrivalAt: new Date(now.getTime() + t.totalHours * 3_600_000),
+          deadline,
+        },
+        outcome,
+        preventsStockout: outcome === "prevents_stockout",
+        recipientBefore: { expected: st.beforeExp, pessimistic: st.beforePess },
+        recipientAfter: { expected: afterExp, pessimistic: afterPess },
+        donorBefore: donorSummary(checked.donorBefore),
+        donorAfter: donorSummary(checked.donorAfter),
+        checks: [
+          ...checked.checks,
           {
-            hoursToPessimisticStockout: stockoutHours,
-            approvalHours: policy.approvalHours,
-            dispatchPrepHours: policy.dispatchPrepHours,
-            deliveryHours: t.route.hours,
-            bufferHours: policy.tiers[recipient.medicine.tier].bufferHours,
+            id: "timing",
+            label: "Arrives before the pessimistic stockout",
+            passed: arrivesInTime,
+            hard: false,
+            detail:
+              stockoutHours === null
+                ? "No stockout projected within the horizon"
+                : `Arrival in ${t.totalHours.toFixed(1)} h vs pessimistic stockout in ${stockoutHours.toFixed(1)} h`,
           },
-          policy,
-        );
-        const arrivesInTime = stockoutHours === null || t.totalHours <= stockoutHours;
-        const outcome = chosen.outcome!;
-        const donorSummary = (r: ProjectionResult) => ({
-          ...summarize(r),
-          safetyStock: t.donor.assessment.safetyStock ?? 0,
-        });
-        const unit = recipient.medicine.unit;
-        const rationale: string[] = [
-          `${t.donor.facility.name} can release ${qty} ${unit}s and still hold its safety stock under pessimistic demand.`,
-          `Selected after comparing ${donors.length} potential donors by outcome, arrival time, transport cost, then facility code.`,
-          outcome === "prevents_stockout"
-            ? `Arrives in about ${t.totalHours.toFixed(1)} h, before the pessimistic stockout${stockoutHours === null ? "" : ` in ${stockoutHours.toFixed(1)} h`}.`
-            : outcome === "delays_stockout"
-              ? "Delays the stockout but does not remove it within the horizon."
-              : outcome === "reduces_shortfall"
-                ? `Arrives after the projected stockout (${stockoutHours === null ? "n/a" : `${stockoutHours.toFixed(1)} h`}). It reduces the shortfall but does not prevent the stockout.`
-                : "Restores the recipient's safety stock.",
-        ];
-        if (!arrivesInTime && outcome !== "reduces_shortfall")
-          rationale.push(
-            "Timing is tight: arrival is later than the pessimistic stockout estimate.",
-          );
-        const unitCost =
-          t.donor.batches.find((b) => b.id === t.lines[0]?.batchId)?.unitCost ?? null;
-        const proposal: TransferProposal = {
-          id: `${asOf}:${t.donor.facility.code}>${recipient.facility.code}:${recipient.medicine.code}:${proposals.length + 1}`,
-          medicine: recipient.medicine,
-          donor: t.donor.facility,
-          recipient: recipient.facility,
-          lines: t.lines,
-          quantity: qty,
-          route: { hours: t.route.hours, cost: t.route.cost, note: t.route.note },
-          timing: {
-            approvalHours: policy.approvalHours,
-            dispatchPrepHours: policy.dispatchPrepHours,
-            transitHours: t.route.hours,
-            totalHours: t.totalHours,
-            arrivalAt: new Date(now.getTime() + t.totalHours * 3_600_000),
-            deadline,
-          },
-          outcome,
-          preventsStockout: outcome === "prevents_stockout",
-          recipientBefore: { expected: beforeExp, pessimistic: beforePess },
-          recipientAfter: { expected: afterExp, pessimistic: afterPess },
-          donorBefore: donorSummary(checked.donorBefore),
-          donorAfter: donorSummary(checked.donorAfter),
-          checks: [
-            ...checked.checks,
-            {
-              id: "timing",
-              label: "Arrives before the pessimistic stockout",
-              passed: arrivesInTime,
-              hard: false,
-              detail:
-                stockoutHours === null
-                  ? "No stockout projected within the horizon"
-                  : `Arrival in ${t.totalHours.toFixed(1)} h vs pessimistic stockout in ${stockoutHours.toFixed(1)} h`,
-            },
-          ],
-          rationale,
-          estimatedCost: {
-            transport: t.route.cost,
-            stockValue: unitCost === null ? null : unitCost * qty,
-          },
-        };
-        proposals.push(proposal);
-        for (const l of t.lines)
-          donorRem.set(l.batchId, (donorRem.get(l.batchId) ?? 0) + l.quantity);
-        extras.push(...supplies);
-        remaining -= qty;
-        decisions.set(t.donor.facility.id, {
-          donor: t.donor.facility,
-          status: "selected",
-          code: "selected",
-          detail: `${qty} ${unit}s, ${outcome.replace(/_/g, " ")}`,
-          feasibleUnits: qty,
-        });
-        for (const o of useful.slice(1)) {
-          if (
-            !decisions.has(o.donor.facility.id) ||
-            decisions.get(o.donor.facility.id)!.status !== "selected"
-          ) {
-            decisions.set(o.donor.facility.id, {
-              donor: o.donor.facility,
-              status: "alternative",
-              code: "not_needed",
-              detail: `Feasible (up to ${o.e.quantity} ${unit}s) but ranked lower on arrival time or cost.`,
-              feasibleUnits: o.e.quantity,
-            });
+        ],
+        rationale,
+        estimatedCost: {
+          transport: t.route.cost,
+          stockValue: unitCost === null ? null : unitCost * qty,
+        },
+      });
+      for (const l of t.lines) donorRem.set(l.batchId, (donorRem.get(l.batchId) ?? 0) + l.quantity);
+      extras.push(...supplies);
+      st.remaining -= qty;
+      st.decisions.set(t.donor.facility.id, {
+        donor: t.donor.facility,
+        status: "selected",
+        code: "selected",
+        detail: `${qty} ${unit}s, ${outcome.replace(/_/g, " ")}`,
+        feasibleUnits: qty,
+      });
+    };
+
+    const markAlternatives = (st: RState, others: Useful[]) => {
+      for (const o of others) {
+        if (st.decisions.get(o.donor.facility.id)?.status !== "selected")
+          st.decisions.set(o.donor.facility.id, {
+            donor: o.donor.facility,
+            status: "alternative",
+            code: "not_needed",
+            detail: `Feasible (up to ${o.e.quantity} ${st.recipient.medicine.unit}s) but ranked lower on arrival time or cost.`,
+            feasibleUnits: o.e.quantity,
+          });
+      }
+    };
+
+    const byStrategy = (x: Useful, y: Useful) =>
+      strategy === "fcfs"
+        ? x.donor.facility.code.localeCompare(y.donor.facility.code)
+        : strategy === "nearest"
+          ? x.e.transfer.route.hours - y.e.transfer.route.hours ||
+            x.donor.facility.code.localeCompare(y.donor.facility.code)
+          : strategy === "largest_surplus"
+            ? y.e.quantity - x.e.quantity ||
+              x.donor.facility.code.localeCompare(y.donor.facility.code)
+            : OUTCOME_RANK[y.outcome] - OUTCOME_RANK[x.outcome] ||
+              x.e.transfer.totalHours - y.e.transfer.totalHours ||
+              (x.e.transfer.route.cost ?? Infinity) - (y.e.transfer.route.cost ?? Infinity) ||
+              x.donor.facility.code.localeCompare(y.donor.facility.code);
+    const RANK_TEXT: Record<string, string> = {
+      lastmile:
+        "Selected after comparing {n} potential donors by outcome, arrival time, transport cost, then facility code.",
+      fcfs: "Selected as the first useful donor in list order (first come, first served comparison strategy).",
+      nearest: "Selected as the useful donor with the shortest transit.",
+      largest_surplus: "Selected as the useful donor able to release the most units.",
+      marginal_topup:
+        "Added after every shortage in the network had been served, to rebuild safety stock from remaining surplus.",
+    };
+
+    /** One recipient at a time, each taking donors until its need is covered (baseline behaviour). */
+    const sequential = (st: RState, label: string) => {
+      for (let guard = 0; guard < st.donors.length && st.remaining > 0; guard++) {
+        const useful = optionsFor(st, st.remaining);
+        if (useful.length === 0) break;
+        useful.sort(byStrategy);
+        commit(st, useful[0]!, RANK_TEXT[label]!);
+        markAlternatives(st, useful.slice(1));
+      }
+    };
+
+    if (strategy === "marginal") {
+      /*
+       * Marginal benefit allocation. First, every candidate transfer anywhere in this medicine's
+       * network is sized to the recipient's remaining pessimistic shortfall and scored by the
+       * criticality-weighted unmet demand it removes, in days of that recipient's demand. The best
+       * one is committed, the affected options are re-evaluated, and the loop repeats, so scarce
+       * stock goes where it removes the most weighted shortage rather than to whichever recipient
+       * is most urgent. Donors that fewer other shortages can reach are preferred on ties. Only
+       * then is remaining surplus used to rebuild safety stock, in priority order.
+       */
+      const shortfall = (st: RState) =>
+        summarize(project(ctx, st.recipient, { pessimistic: true, extraSupplies: st.extras }))
+          .unmetUnits;
+      const weightOf = (st: RState) =>
+        policy.criticalityWeight[st.recipient.medicine.tier] /
+        Math.max(1e-9, st.recipient.assessment.demand.dailyDemand ?? 1);
+      const cache = new Map<string, Useful | null>();
+      const optionKey = (st: RState, d: Party) => `${st.recipient.facility.id}>${d.facility.id}`;
+      for (let iteration = 0; iteration < 200; iteration++) {
+        const scored: { st: RState; o: Useful; benefit: number; reach: number }[] = [];
+        const live = states.filter((st) => shortfall(st) > 0.5);
+        for (const st of live) {
+          const unmetNow = shortfall(st);
+          for (const d of st.donors) {
+            if (st.proposals.some((p) => p.donor.id === d.facility.id)) continue;
+            const k = optionKey(st, d);
+            if (!cache.has(k)) {
+              const best = optionsFor(st, Math.ceil(unmetNow), [d])[0] ?? null;
+              cache.set(k, best);
+            }
+            const o = cache.get(k);
+            if (!o) continue;
+            // Token shipments are not worth a vehicle: skip quantities under 5% of the shortfall.
+            if (o.e.quantity < Math.max(2, Math.ceil(0.05 * st.initialShortfall))) continue;
+            const benefit = weightOf(st) * (unmetNow - o.pessAfter.unmetUnits);
+            if (benefit <= 1e-6) continue;
+            scored.push({ st, o, benefit, reach: 0 });
           }
         }
+        if (scored.length === 0) break;
+        // How many other short recipients each donor could serve: contested donors are saved for them.
+        const reach = new Map<string, number>();
+        for (const s of scored)
+          reach.set(s.o.donor.facility.id, (reach.get(s.o.donor.facility.id) ?? 0) + 1);
+        for (const s of scored) s.reach = reach.get(s.o.donor.facility.id)!;
+        scored.sort(
+          (x, y) =>
+            y.benefit - x.benefit ||
+            x.reach - y.reach ||
+            x.o.e.transfer.totalHours - y.o.e.transfer.totalHours ||
+            (x.o.e.transfer.route.cost ?? Infinity) - (y.o.e.transfer.route.cost ?? Infinity) ||
+            x.st.recipient.facility.code.localeCompare(y.st.recipient.facility.code) ||
+            x.o.donor.facility.code.localeCompare(y.o.donor.facility.code),
+        );
+        const pick = scored[0]!;
+        commit(
+          pick.st,
+          pick.o,
+          `Selected because, among ${scored.length} feasible transfers for this medicine across the network, it removes the most criticality-weighted unmet demand (${pick.benefit.toFixed(1)} weighted days); donors fewer shortages can reach are used first.`,
+        );
+        // The donor's stock and the recipient's supply changed: re-evaluate what depends on them.
+        for (const k of [...cache.keys()]) {
+          const [r, d] = k.split(">");
+          if (r === pick.st.recipient.facility.id || d === pick.o.donor.facility.id)
+            cache.delete(k);
+        }
       }
+      for (const st of [...states].sort((a, b) => b.priority.weight - a.priority.weight)) {
+        st.remaining = Math.max(0, st.need - st.proposals.reduce((s, p) => s + p.quantity, 0));
+        sequential(st, "marginal_topup");
+      }
+    } else {
+      for (const st of states) sequential(st, strategy);
+    }
 
+    for (const st of states) {
+      const { recipient, need, priority, extras, proposals, decisions, donors } = st;
+      const remaining = st.remaining;
+      if (strategy === "marginal") {
+        const undecided = donors.filter((d) => !decisions.has(d.facility.id));
+        if (undecided.length) markAlternatives(st, optionsFor(st, Math.max(1, need), undecided));
+      }
       for (const d of donors) {
         if (!decisions.has(d.facility.id)) {
           decisions.set(d.facility.id, {
@@ -989,11 +1201,15 @@ export function planRedistribution(input: PlanInput): RedistributionPlan {
     policyVersion: policy.version,
     asOf,
     solver: {
-      method: "Priority-ordered greedy heuristic with constraint validation",
+      method:
+        strategy === "marginal"
+          ? "Marginal-benefit greedy allocation with constraint validation"
+          : "Priority-ordered greedy heuristic with constraint validation",
       status: "heuristic",
       note: "Not an optimizer: results are feasible and explainable but not proven optimal.",
     },
     recipients: recipientsOut,
+    strategy,
   };
 }
 

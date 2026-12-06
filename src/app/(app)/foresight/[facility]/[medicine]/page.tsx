@@ -11,11 +11,10 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { backtestDemand } from "@/domain/backtest";
 import { benchmarkSeries, summarizeScores } from "@/domain/benchmark";
 import { BenchmarkTable } from "@/components/charts/benchmark-table";
-import { DEFAULT_POLICY } from "@/domain/policy";
 import { addDays } from "@/lib/dates";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDate, fmtDays, fmtDec, fmtInt } from "@/lib/format";
 import { getPool } from "@/server/db/pool";
-import { loadPairDetail } from "@/server/analytics/detail";
+import { loadPairDetail, pairDetailFromSnapshot } from "@/server/analytics/detail";
 import {
   getInterventions,
   getPlan,
@@ -58,14 +57,17 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
   );
   const summary = interventions.get(key);
   const unit = pair.medicine.unit;
-  const horizon = DEFAULT_POLICY.horizonDays;
-  const simulated = snapshot.workspace === "exploration";
-  const detail = await loadPairDetail(getPool(), {
+  const horizon = snapshot.policy.horizonDays;
+  const simulated = snapshot.workspace !== "operational";
+  const detailArgs = {
     facilityId: pair.facility.id,
     medicineId: pair.medicine.id,
-    asOf: snapshot.asOf,
     historyDays: 60,
-  });
+  };
+  const detail =
+    snapshot.workspace === "guest"
+      ? pairDetailFromSnapshot(snapshot, detailArgs)
+      : await loadPairDetail(getPool(), { ...detailArgs, asOf: snapshot.asOf });
   const transferIds = new Set(
     a.incoming.counted.filter((c) => c.source === "transfer").map((c) => String(c.orderId)),
   );
@@ -76,12 +78,12 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
   const backtest = backtestDemand(
     snapshot.records.observations.get(key) ?? [],
     snapshot.asOf,
-    DEFAULT_POLICY,
+    snapshot.policy,
   );
   const methods = benchmarkSeries(
     snapshot.records.observations.get(key) ?? [],
     snapshot.asOf,
-    DEFAULT_POLICY,
+    snapshot.policy,
   );
   const methodRows = summarizeScores(methods.scores).filter((m) => m.origins > 0);
   const cover =
@@ -145,7 +147,7 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           size="md"
           label="Daily demand"
           value={a.demand.dailyDemand === null ? "n/a" : `${fmtDec(a.demand.dailyDemand)} ${unit}s`}
-          hint={`Evidence: ${a.demand.evidence}`}
+          hint={`Evidence: ${a.demand.evidence}${a.demand.model ? `. Method: ${a.demand.model.label}` : ""}`}
         />
       </dl>
 
@@ -157,7 +159,7 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           <p className="mt-1 text-slate-600">{a.demand.notes.join(" ")}</p>
           <p className="mt-1 text-slate-600">
             The risk here is unknown, not low. Record or import at least{" "}
-            {DEFAULT_POLICY.minObservedDays} days of consumption to forecast it.{" "}
+            {snapshot.policy.minObservedDays} days of consumption to forecast it.{" "}
             <Link className="underline" href="/data#import">
               Import consumption history
             </Link>
@@ -228,7 +230,12 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           <h2 id="action" className="mb-2 font-display text-base font-semibold text-forest-900">
             Recommended action
           </h2>
-          <RecipientPlanView plan={recPlan} showHeading={false} currency={settings.currency} />
+          <RecipientPlanView
+            plan={recPlan}
+            showHeading={false}
+            currency={settings.currency}
+            horizonDays={horizon}
+          />
         </section>
       ) : null}
 
@@ -422,6 +429,23 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
         </h2>
         <ul className="list-disc space-y-1 pl-5 text-slate-600">
           <li>{a.demand.method}.</li>
+          {a.demand.model ? (
+            <li>
+              Why this method: {a.demand.model.reason}
+              {a.demand.baseDailyDemand != null && a.demand.dailyDemand !== null
+                ? ` The weighted estimate alone would be ${fmtDec(a.demand.baseDailyDemand)} ${unit}s per day.`
+                : ""}
+              {a.demand.model.scores.length > 0 && a.demand.model.windows > 0 ? (
+                <span className="mt-1 block text-xs">
+                  Past-window error (lower is better, under-forecasts weighted more):{" "}
+                  {[...a.demand.model.scores]
+                    .sort((x, y) => x.score - y.score)
+                    .map((x) => `${x.method.replace("_", " ")} ${fmtDec(x.score)}`)
+                    .join(" · ")}
+                </span>
+              ) : null}
+            </li>
+          ) : null}
           <li>
             {backtest.origins === 0
               ? "Backtest: not enough fully observed history to test the estimate."

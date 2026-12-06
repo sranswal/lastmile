@@ -19,6 +19,9 @@ const E2E_ENV = {
   GEMINI_ENABLED: "false",
   LASTMILE_SECURE_COOKIES: "false",
   NEXT_DIST_DIR: ".next-e2e",
+  // Guest exploration with a test-only signing key (not a secret: it signs nothing outside tests).
+  GUEST_ACCESS_ENABLED: "true",
+  GUEST_SESSION_SECRET: "e2e-only-guest-session-signing-key-not-secret",
 };
 Object.assign(process.env, E2E_ENV);
 

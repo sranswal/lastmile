@@ -210,7 +210,7 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
             progress
           </p>
         </div>
-        {snapshot.workspace === "exploration" ? <DataStateTag state="simulated" /> : null}
+        {snapshot.workspace !== "operational" ? <DataStateTag state="simulated" /> : null}
       </header>
 
       <form

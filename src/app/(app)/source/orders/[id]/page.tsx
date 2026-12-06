@@ -14,7 +14,7 @@ import { addDays, todayUtc } from "@/lib/dates";
 import { fmtDate, fmtInt, fmtMoney } from "@/lib/format";
 import { getSettings } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { getOrder } from "@/server/procurement/queries";
 
@@ -23,7 +23,7 @@ export const metadata = { title: "Purchase order" };
 
 export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const o = await getOrder(getPool(), actor.workspace, Number(id));
   if (!o) notFound();
   const { currency } = await getSettings();

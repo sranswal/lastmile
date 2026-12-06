@@ -77,14 +77,16 @@ export default async function BriefingPage() {
         </div>
         <div className="no-print flex items-center gap-2">
           <PrintButton label="Print briefing" />
-          <form action={markBriefingReviewed}>
-            <button
-              type="submit"
-              className="rounded-control bg-forest-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-forest-800"
-            >
-              Mark reviewed
-            </button>
-          </form>
+          {actor.guest ? null : (
+            <form action={markBriefingReviewed}>
+              <button
+                type="submit"
+                className="rounded-control bg-forest-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-forest-800"
+              >
+                Mark reviewed
+              </button>
+            </form>
+          )}
         </div>
       </header>
       {b.items.length === 0 ? (

@@ -1,5 +1,6 @@
 import { diffDays } from "../lib/dates";
 import { interventionDeadline, type Deadline } from "./deadline";
+import { adaptDemand } from "./adaptive";
 import { estimateDemand, type DemandEstimate, type Observation } from "./demand";
 import type { Policy, Tier } from "./policy";
 import { projectInventory, type ProjectionBatch, type ProjectionSupply } from "./projection";
@@ -134,7 +135,11 @@ export function assessStockout(input: AssessInput): Assessment {
   const { policy, asOf } = input;
   const tierPolicy = policy.tiers[input.tier];
   const notes: string[] = [];
-  const demand = estimateDemand(input.observations, asOf, policy);
+  const weighted = estimateDemand(input.observations, asOf, policy);
+  const demand: DemandEstimate =
+    policy.demandModel === "adaptive"
+      ? adaptDemand(weighted, input.observations, asOf, policy)
+      : weighted;
   const stock = summarizeStock(input.batches, asOf);
 
   const leadTimeAssumed = input.leadTimeDays === null;

@@ -3,14 +3,14 @@
 import { redirect } from "next/navigation";
 import { todayUtc } from "@/lib/dates";
 import { ForbiddenError } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { InventoryError } from "@/server/inventory/errors";
 import { isImportKind } from "@/server/imports/contracts";
 import { applyImport, ImportError, previewImport } from "@/server/imports/service";
 
 export async function uploadImportAction(form: FormData): Promise<void> {
-  const actor = await requireActor();
+  const actor = await requireMember();
   const kind = form.get("kind");
   const file = form.get("file");
   if (!isImportKind(kind) || !(file instanceof File))
@@ -38,7 +38,7 @@ export async function uploadImportAction(form: FormData): Promise<void> {
 }
 
 export async function applyImportAction(form: FormData): Promise<void> {
-  const actor = await requireActor();
+  const actor = await requireMember();
   const id = String(form.get("importId") ?? "");
   let message: string;
   try {

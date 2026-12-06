@@ -639,3 +639,26 @@ export const workspaceSetting = pgTable(
     ),
   ],
 );
+
+/**
+ * Versioned operational policy per workspace. Rows are immutable apart from `retired_at`, which is
+ * set once when a newer version is activated (enforced by trigger). At most one active version
+ * per workspace; with none, the built-in defaults apply.
+ */
+export const policyVersion = pgTable(
+  "policy_version",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    workspace: text("workspace").notNull(),
+    version: text("version").notNull(),
+    parameters: jsonb("parameters").notNull(),
+    note: text("note").notNull(),
+    createdBy: uuid("created_by").references(() => appUser.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("policy_version_key").on(t.workspace, t.version),
+    check("policy_version_workspace_valid", sql`${t.workspace} in ('operational','exploration')`),
+  ],
+);

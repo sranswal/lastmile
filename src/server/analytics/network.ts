@@ -10,6 +10,7 @@ import { DEFAULT_POLICY, type Policy, type Tier } from "../../domain/policy";
 import type { SupplierOption } from "../../domain/procurement";
 import type { RouteRecord } from "../../domain/redistribution";
 import { addDays, todayUtc } from "../../lib/dates";
+import { loadActivePolicy } from "../policy/service";
 
 export interface FacilityInfo {
   id: string;
@@ -44,6 +45,8 @@ export interface NetworkSnapshot {
   asOf: string;
   generatedAt: Date;
   policyVersion: string;
+  /** The policy every figure in this snapshot was computed with. */
+  policy: Policy;
   facilities: FacilityInfo[];
   medicines: MedicineInfo[];
   pairs: PairAssessment[];
@@ -67,7 +70,8 @@ export async function loadNetworkSnapshot(
   options: { workspace: string; now?: Date; policy?: Policy },
 ): Promise<NetworkSnapshot> {
   const now = options.now ?? new Date();
-  const policy = options.policy ?? DEFAULT_POLICY;
+  // The workspace's active policy version unless the caller supplies one (for example a rerun).
+  const policy = options.policy ?? (await loadActivePolicy(pool, options.workspace));
   const asOf = todayUtc(now);
   const since = addDays(asOf, -policy.historyWindowDays);
 
@@ -351,6 +355,7 @@ export function assessRecords(r: NetworkRecords, policy: Policy = DEFAULT_POLICY
     asOf: r.asOf,
     generatedAt: r.now,
     policyVersion: policy.version,
+    policy,
     facilities: r.facilities,
     medicines: r.medicines,
     pairs,

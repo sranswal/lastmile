@@ -16,9 +16,10 @@ import type { TransferProposal } from "@/domain/redistribution";
 import { fmtDays, fmtDuration, fmtInt, fmtMoney } from "@/lib/format";
 import { getSettings } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { getTransfer } from "@/server/transfers/queries";
+import { loadActivePolicy } from "@/server/policy/service";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Transfer" };
@@ -40,7 +41,7 @@ const ACTION_LABEL: Record<string, string> = {
 
 export default async function TransferPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const data = await getTransfer(getPool(), actor.workspace, id);
   if (!data) notFound();
   const { transfer: t, lines, audit } = data;
@@ -52,6 +53,8 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const isProposer = t.proposedBy.id === actor.userId;
 
   const canApprove = t.status === "pending_approval" && can(actor, "transfer.approve", donor);
+  const activePolicy = await loadActivePolicy(getPool(), actor.workspace);
+  const policyChanged = t.status === "pending_approval" && t.policyVersion !== activePolicy.version;
   const canCancel =
     (t.status === "pending_approval" || t.status === "reserved") &&
     (can(actor, "transfer.cancel", donor) || can(actor, "transfer.cancel", recipient));
@@ -71,6 +74,16 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
         </Link>{" "}
         / Transfer {t.seq}
       </nav>
+      {policyChanged ? (
+        <p
+          role="note"
+          className="mb-4 rounded-control border border-warning/40 bg-warning-bg p-3 text-sm text-warning"
+        >
+          Proposed under policy {t.policyVersion}. Policy {activePolicy.version} is now active, so
+          approval checks this transfer again under the current rules and refuses it if it no longer
+          passes.
+        </p>
+      ) : null}{" "}
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold text-forest-900">
@@ -88,7 +101,6 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           <PrintButton label="Print authorization record" />
         </div>
       </header>
-
       {audit.length > 0 ? (
         <p
           role="status"
@@ -99,7 +111,6 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
           {audit[audit.length - 1]!.actor}, {fmtTime(audit[audit.length - 1]!.at)}
         </p>
       ) : null}
-
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="space-y-6">
           <section

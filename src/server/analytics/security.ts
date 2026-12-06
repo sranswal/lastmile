@@ -1,4 +1,4 @@
-import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
+import type { Policy } from "../../domain/policy";
 import { scoreFacility, type OrderInput, type SecurityScore } from "../../domain/score";
 import type { FacilityInfo, NetworkSnapshot } from "./network";
 
@@ -10,7 +10,7 @@ export interface FacilityScore {
 /** Scores every facility from the same snapshot used by forecasts and recommendations. */
 export function scoresFromSnapshot(
   snapshot: NetworkSnapshot,
-  policy: Policy = DEFAULT_POLICY,
+  policy: Policy = snapshot.policy,
 ): FacilityScore[] {
   const usableAt = new Map<string, number>();
   for (const p of snapshot.pairs)

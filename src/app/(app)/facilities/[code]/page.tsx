@@ -50,7 +50,7 @@ export default async function FacilityPage({ params }: { params: Promise<{ code:
             {freshness?.state === "stale" ? " (stale)" : ""}
           </p>
         </div>
-        {snapshot.workspace === "exploration" ? <DataStateTag state="simulated" /> : null}
+        {snapshot.workspace !== "operational" ? <DataStateTag state="simulated" /> : null}
       </header>
 
       {score.criticalAlerts.length > 0 ? (

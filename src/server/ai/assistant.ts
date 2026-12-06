@@ -293,6 +293,8 @@ export function deterministicAnswer(
           ? `${medicine.name} at ${facility.name}: no stockout projected within 28 days.`
           : `${medicine.name} at ${facility.name}: ${f.usableStock} usable units, demand about ${f.dailyDemand} per day. Expected stockout in ${f.expectedStockoutInDays} days, pessimistic ${f.pessimisticStockoutInDays} days (not a calibrated probability).`,
       );
+      const dm = f.demandModel as { chosen: string; reason: string } | null;
+      if (dm) lines.push(`Demand method: ${dm.chosen}. ${dm.reason}`);
       const r = consult("get_redistribution_options", {
         facility: facility.code,
         medicine: medicine.code,
@@ -349,6 +351,11 @@ export function deterministicAnswer(
           `Procurement: ${String(p.urgency).replace(/_/g, " ")}, about ${p.quantityIfProposedTransfersApproved} units if the transfers are approved (${p.quantityIfTransfersNotApproved} if not).`,
         );
     }
+  } else if (/polic|threshold|setting|parameter/.test(q)) {
+    const p = consult("get_policy");
+    lines.push(
+      `Policy ${p.version}: ${p.horizonDays}-day horizon, ${p.demandModel} demand method, at least ${p.minObservedDays} observed days to forecast, ${p.approvalHours} h approval plus ${p.dispatchPrepHours} h preparation, ${p.minShelfLifeAtReceiptDays} days minimum shelf life on arrival. ${p.note}`,
+    );
   } else if (/expir|wast/.test(q)) {
     const e = consult("get_expiry_exposure", facility ? { facility: facility.code } : {});
     const items =

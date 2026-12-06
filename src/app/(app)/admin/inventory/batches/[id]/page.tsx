@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { fmtDate, fmtDateTime, fmtInt } from "@/lib/format";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { loadBatchHistory } from "@/server/network/queries";
 
@@ -20,7 +20,7 @@ const KIND: Record<string, string> = {
 
 export default async function BatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   if (!/^\d{1,15}$/.test(id)) notFound();
   const h = await loadBatchHistory(getPool(), actor.workspace, Number(id));
   if (!h) notFound();

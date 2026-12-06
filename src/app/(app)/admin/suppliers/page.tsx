@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { fmtMoney } from "@/lib/format";
 import { getSettings } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listMedicines, listSuppliers } from "@/server/network/queries";
 
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Suppliers" };
 
 export default async function SuppliersPage() {
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const pool = getPool();
   const [suppliers, medicines, settings] = await Promise.all([
     listSuppliers(pool, actor.workspace),

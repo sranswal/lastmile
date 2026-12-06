@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { getPool } from "../db/pool";
 import { adminAuth } from "./firebase-admin";
-import type { Actor } from "./permissions";
+import { GUEST_COOKIE, guestActor, guestSecret, verifyGuestToken } from "./guest";
+import { ForbiddenError, type Actor } from "./permissions";
 import { loadActor, loadUserByUid, type UserContext } from "./users";
 
 export const SESSION_COOKIE = "__session";
@@ -34,6 +35,16 @@ export function sessionCookieOptions() {
 export interface SessionState {
   user: UserContext | null;
   actor: Actor | null;
+  /** Present for guest exploration sessions (no user, read-only simulated network). */
+  guest?: { expires: Date };
+}
+
+function guestSession(store: Awaited<ReturnType<typeof cookies>>): SessionState {
+  const secret = guestSecret();
+  const g = secret ? verifyGuestToken(store.get(GUEST_COOKIE)?.value, secret) : null;
+  return g
+    ? { user: null, actor: guestActor(g.id), guest: { expires: g.expires } }
+    : { user: null, actor: null };
 }
 
 /**
@@ -44,12 +55,12 @@ export interface SessionState {
 export const getSession = cache(async (): Promise<SessionState> => {
   const store = await cookies();
   const raw = store.get(SESSION_COOKIE)?.value;
-  if (!raw) return { user: null, actor: null };
+  if (!raw) return guestSession(store);
   let uid: string;
   try {
     uid = (await adminAuth().verifySessionCookie(raw, true)).uid;
   } catch {
-    return { user: null, actor: null };
+    return guestSession(store);
   }
   const pool = getPool();
   const user = await loadUserByUid(pool, uid);
@@ -61,9 +72,28 @@ export const getSession = cache(async (): Promise<SessionState> => {
   return { user, actor };
 });
 
-/** For pages: redirects to sign-in or to the no-access page instead of rendering anything. */
+/**
+ * For pages that guests may view: redirects to sign-in or the no-access page instead of rendering.
+ * The actor may be a read-only guest; never use this alone to authorize a change.
+ */
 export async function requireActor(): Promise<Actor> {
   const { user, actor } = await getSession();
+  if (actor?.guest) return actor;
+  if (!user) redirect("/sign-in");
+  if (!actor) redirect("/no-access");
+  return actor;
+}
+
+/**
+ * For every server action and every member-only page: a signed-in member of the workspace.
+ * Guests are refused with ForbiddenError in actions; pages redirect them to sign-in.
+ */
+export async function requireMember(opts: { page?: boolean } = {}): Promise<Actor> {
+  const { user, actor } = await getSession();
+  if (actor?.guest) {
+    if (opts.page) redirect("/sign-in?guest=members-only");
+    throw new ForbiddenError("Guests can explore but cannot make changes.");
+  }
   if (!user) redirect("/sign-in");
   if (!actor) redirect("/no-access");
   return actor;

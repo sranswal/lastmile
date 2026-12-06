@@ -127,6 +127,13 @@ function forecastFacts(a: Assessment) {
     inventoryReport: a.freshness.state,
     notes: a.notes.slice(0, 6),
     method: a.demand.method,
+    demandModel: a.demand.model
+      ? {
+          chosen: a.demand.model.label,
+          reason: a.demand.model.reason,
+          pastWindows: a.demand.model.windows,
+        }
+      : null,
     uncertaintyNote:
       "The pessimistic estimate is a normal approximation of high-demand outcomes, not a calibrated probability.",
     policyVersion: a.policyVersion,
@@ -147,6 +154,34 @@ const fmSchema = {
 };
 
 export const TOOLS: ToolDefinition<never>[] = [
+  {
+    name: "get_policy",
+    description:
+      "The operational policy version in force: forecast horizon, demand method, safety-stock settings, deadlines, expiry eligibility, allocation weights, and security score settings. Configurable defaults, not clinical standards.",
+    args: z.object({}).strict(),
+    parameters: { type: "object", properties: {} },
+    run: (ctx: ToolContext) => {
+      const p = ctx.snapshot.policy;
+      return {
+        data: {
+          version: p.version,
+          demandModel: p.demandModel,
+          horizonDays: p.horizonDays,
+          minObservedDays: p.minObservedDays,
+          tiers: p.tiers,
+          approvalHours: p.approvalHours,
+          dispatchPrepHours: p.dispatchPrepHours,
+          minShelfLifeAtReceiptDays: p.minShelfLifeAtReceiptDays,
+          expiryBufferDays: p.expiryBufferDays,
+          criticalityWeight: p.criticalityWeight,
+          scoreWeights: p.score.weights,
+          scoreBands: p.score.bands,
+          note: "Configurable operational parameters, not clinically validated standards.",
+        },
+        links: [],
+      };
+    },
+  },
   {
     name: "get_network_overview",
     description:
@@ -271,6 +306,12 @@ export const TOOLS: ToolDefinition<never>[] = [
           unit: p.medicine.unit,
           method: ctx.plan.solver.method,
           methodStatus: "heuristic, not proven optimal",
+          candidatePlansCompared: (ctx.plan.selection ?? []).map((c) => ({
+            strategy: c.strategy,
+            weightedUnmetDays: c.objective.weightedUnmetDays,
+            stockoutDays: c.objective.stockoutDays,
+            kept: c.strategy === ctx.plan.strategy,
+          })),
           priority: { weight: r1(r.priority.weight), factors: r.priority.factors },
           needUnits: r.needUnits,
           unsourcedUnits: r.residual.needUnits,

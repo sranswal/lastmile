@@ -2,10 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { DEFAULT_POLICY } from "@/domain/policy";
 import { validateTransfer, type Outcome } from "@/domain/redistribution";
 import { ForbiddenError } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { InventoryError } from "@/server/inventory/errors";
 import { loadNetworkSnapshot } from "@/server/analytics/network";
@@ -66,7 +65,7 @@ function lineQuantities(form: FormData, prefix: string): { lineId: number; quant
 /** Submits a current recommendation for approval. The proposal is rebuilt from current records, never taken from the browser. */
 export async function submitProposalAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const proposalId = z.string().min(1).max(300).parse(form.get("proposalId"));
     const key = idemKey.parse(form.get("idempotencyKey"));
     const pool = getPool();
@@ -105,7 +104,7 @@ export async function submitProposalAction(_: ActionState, form: FormData): Prom
 
 export async function approveAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const transferId = uuid.parse(form.get("transferId"));
     const key = idemKey.parse(form.get("idempotencyKey"));
     const note = z
@@ -137,7 +136,7 @@ export async function approveAction(_: ActionState, form: FormData): Promise<Act
       {
         asOf: snapshot.asOf,
         now: snapshot.generatedAt,
-        policy: DEFAULT_POLICY,
+        policy: snapshot.policy,
         parties: partiesFromSnapshot(snapshot),
         routes: snapshot.routes,
       },
@@ -165,7 +164,7 @@ export async function approveAction(_: ActionState, form: FormData): Promise<Act
 
 export async function rejectAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const transferId = uuid.parse(form.get("transferId"));
     const note = z.string().trim().min(1, "Give a reason").max(1000).parse(form.get("note"));
     await rejectTransfer(getPool(), actor, {
@@ -183,7 +182,7 @@ export async function rejectAction(_: ActionState, form: FormData): Promise<Acti
 
 export async function cancelAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const transferId = uuid.parse(form.get("transferId"));
     const note = z.string().trim().min(1).max(1000).parse(form.get("note"));
     const r = await cancelTransfer(getPool(), actor, {
@@ -207,7 +206,7 @@ export async function cancelAction(_: ActionState, form: FormData): Promise<Acti
 
 export async function dispatchAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const transferId = uuid.parse(form.get("transferId"));
     const shipped = lineQuantities(form, "ship_");
     const r = await dispatchTransfer(getPool(), actor, {
@@ -230,7 +229,7 @@ export async function dispatchAction(_: ActionState, form: FormData): Promise<Ac
 
 export async function receiveAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const transferId = uuid.parse(form.get("transferId"));
     const received = lineQuantities(form, "recv_").filter((l) => l.quantity > 0);
     const reason = z
@@ -264,7 +263,7 @@ export async function receiveAction(_: ActionState, form: FormData): Promise<Act
 
 export async function reconcileAction(_: ActionState, form: FormData): Promise<ActionState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const transferId = uuid.parse(form.get("transferId"));
     const r = await reconcileTransfer(getPool(), actor, {
       transferId,

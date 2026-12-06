@@ -10,6 +10,7 @@ import {
   WORKSPACE_COOKIE,
 } from "@/server/auth/session";
 import { acceptInvitation, AccessError, upsertUser } from "@/server/auth/users";
+import { GUEST_COOKIE } from "@/server/auth/guest";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
   });
   const store = await cookies();
   store.set(SESSION_COOKIE, cookie, sessionCookieOptions());
+  store.delete(GUEST_COOKIE);
   return Response.json({ ok: true });
 }
 
@@ -75,6 +77,7 @@ export async function DELETE() {
   const raw = store.get(SESSION_COOKIE)?.value;
   store.delete(SESSION_COOKIE);
   store.delete(WORKSPACE_COOKIE);
+  store.delete(GUEST_COOKIE);
   if (raw) {
     try {
       const decoded = await adminAuth().verifySessionCookie(raw);

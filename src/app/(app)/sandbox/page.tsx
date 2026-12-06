@@ -29,7 +29,7 @@ export default async function SandboxPage({
   );
   const snapshot = await getSnapshot();
   // The presets name simulated facilities and medicines, so they apply only to that workspace.
-  const presets = actor.workspace === "exploration" ? PRESETS : [];
+  const presets = actor.workspace !== "operational" ? PRESETS : [];
   const EVENT_OPTIONS = [
     ["none", "No event"],
     ["demand_surge", "Demand surge (value: multiplier, e.g. 2)"],
@@ -76,7 +76,7 @@ export default async function SandboxPage({
           </p>
         ) : (
           <form
-            action={runCustomScenarioAction}
+            action={actor.guest ? "/sandbox/preview" : runCustomScenarioAction}
             aria-label="Custom scenario"
             className="space-y-3 rounded-panel border border-line bg-surface p-4 text-sm"
           >
@@ -205,7 +205,7 @@ export default async function SandboxPage({
             {presets.map((p) => (
               <form
                 key={p.id}
-                action={runScenarioAction}
+                action={actor.guest ? "/sandbox/preview" : runScenarioAction}
                 className="rounded-panel border border-line bg-surface p-4"
               >
                 <input type="hidden" name="preset" value={p.id} />

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ListControls, Pager, paginate } from "@/components/ui/list-controls";
 import { RiskBadge } from "@/components/ui/risk-badges";
-import { DEFAULT_POLICY } from "@/domain/policy";
 import { fmtDec, fmtInt } from "@/lib/format";
 import { getSnapshot } from "@/server/analytics/load";
 import { byUrgency } from "@/server/analytics/summary";
@@ -136,7 +135,7 @@ export default async function ForesightPage({ searchParams }: { searchParams: Pr
         total={snapshot.pairs.length}
       />
       <p className="mb-2 text-xs text-slate-600">
-        Ordered by risk, criticality, then time to stockout · {DEFAULT_POLICY.horizonDays}-day
+        Ordered by risk, criticality, then time to stockout · {snapshot.policy.horizonDays}-day
         horizon · policy {snapshot.policyVersion}. &quot;Not assessed&quot; means there is not
         enough history to forecast; it is not the same as low risk.{" "}
         <Link className="underline" href="/foresight/benchmark">

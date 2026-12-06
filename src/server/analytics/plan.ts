@@ -1,4 +1,4 @@
-import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
+import type { Policy } from "../../domain/policy";
 import {
   planRedistribution,
   type AllocationStrategy,
@@ -19,8 +19,8 @@ export function partiesFromSnapshot(snapshot: NetworkSnapshot): Party[] {
 /** Builds the redistribution plan from a snapshot. Pure: nothing is written or reserved. */
 export function planFromSnapshot(
   snapshot: NetworkSnapshot,
-  policy: Policy = DEFAULT_POLICY,
-  allocation: AllocationStrategy = "lastmile",
+  policy: Policy = snapshot.policy,
+  allocation: AllocationStrategy = "portfolio",
 ): RedistributionPlan {
   return planRedistribution({
     allocation,

@@ -84,8 +84,16 @@ export interface SecurityScore {
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
-export function bandFor(score: number): Band {
-  return score >= 80 ? "secure" : score >= 60 ? "watch" : score >= 40 ? "at_risk" : "critical";
+export const SCORE_BANDS = { secure: 80, watch: 60, atRisk: 40 };
+
+export function bandFor(score: number, bands = SCORE_BANDS): Band {
+  return score >= bands.secure
+    ? "secure"
+    : score >= bands.watch
+      ? "watch"
+      : score >= bands.atRisk
+        ? "at_risk"
+        : "critical";
 }
 
 export function scoreFacility(input: {
@@ -95,7 +103,8 @@ export function scoreFacility(input: {
   policy: Policy;
 }): SecurityScore {
   const { pairs, policy } = input;
-  const P = SCORE_POLICY;
+  const P = policy.score;
+  const W = policy.score.weights;
   const withDemand = pairs.filter((p) => p.assessment.demand.dailyDemand !== null);
   const dims: Dimension[] = [];
 
@@ -111,14 +120,14 @@ export function scoreFacility(input: {
     }
     dims.push({
       id: "coverage",
-      weight: SCORE_WEIGHTS.coverage,
+      weight: W.coverage,
       value: num / den,
       detail: `Criticality-weighted pessimistic cover across ${withDemand.length} medicines, ${P.fullCoverDays} days counting as full`,
     });
   } else {
     dims.push({
       id: "coverage",
-      weight: SCORE_WEIGHTS.coverage,
+      weight: W.coverage,
       value: null,
       detail: "No medicine has enough history to forecast",
     });
@@ -134,14 +143,14 @@ export function scoreFacility(input: {
     ).length;
     dims.push({
       id: "critical_availability",
-      weight: SCORE_WEIGHTS.critical_availability,
+      weight: W.critical_availability,
       value: ok / tier1.length,
       detail: `${ok} of ${tier1.length} life-saving medicines have more than ${P.criticalCoverDays} days of pessimistic cover`,
     });
   } else {
     dims.push({
       id: "critical_availability",
-      weight: SCORE_WEIGHTS.critical_availability,
+      weight: W.critical_availability,
       value: null,
       detail: "No life-saving medicine with enough history is stocked here",
     });
@@ -154,13 +163,13 @@ export function scoreFacility(input: {
     usable > 0
       ? {
           id: "expiry_exposure",
-          weight: SCORE_WEIGHTS.expiry_exposure,
+          weight: W.expiry_exposure,
           value: 1 - clamp(loss / usable),
           detail: `${Math.round(loss)} of ${Math.round(usable)} usable units projected to expire unused within ${policy.horizonDays} days`,
         }
       : {
           id: "expiry_exposure",
-          weight: SCORE_WEIGHTS.expiry_exposure,
+          weight: W.expiry_exposure,
           value: null,
           detail: "No usable stock on record",
         },
@@ -171,14 +180,14 @@ export function scoreFacility(input: {
     const onTrack = input.orders.filter((o) => o.status === "confirmed" && !o.overdue).length;
     dims.push({
       id: "replenishment_reliability",
-      weight: SCORE_WEIGHTS.replenishment_reliability,
+      weight: W.replenishment_reliability,
       value: onTrack / input.orders.length,
       detail: `${onTrack} of ${input.orders.length} open orders are on schedule (delayed and overdue orders count against)`,
     });
   } else {
     dims.push({
       id: "replenishment_reliability",
-      weight: SCORE_WEIGHTS.replenishment_reliability,
+      weight: W.replenishment_reliability,
       value: null,
       detail: "No open orders to assess; delivery history is not yet recorded",
     });
@@ -192,14 +201,14 @@ export function scoreFacility(input: {
     const isolated = pairs.filter((p) => p.alternativeSources === 0).length;
     dims.push({
       id: "alternative_supply",
-      weight: SCORE_WEIGHTS.alternative_supply,
+      weight: W.alternative_supply,
       value: v,
       detail: `${isolated} of ${pairs.length} medicines have no other reachable source over an open route`,
     });
   } else {
     dims.push({
       id: "alternative_supply",
-      weight: SCORE_WEIGHTS.alternative_supply,
+      weight: W.alternative_supply,
       value: null,
       detail: "No medicines on record",
     });
@@ -213,20 +222,20 @@ export function scoreFacility(input: {
     const v = 0.5 * (input.freshness === "fresh" ? 1 : 0) + 0.5 * (1 - insufficient / pairs.length);
     dims.push({
       id: "data_quality",
-      weight: SCORE_WEIGHTS.data_quality,
+      weight: W.data_quality,
       value: v,
       detail: `Inventory report ${input.freshness}; ${insufficient} of ${pairs.length} medicines lack enough history`,
     });
   } else {
     dims.push({
       id: "data_quality",
-      weight: SCORE_WEIGHTS.data_quality,
+      weight: W.data_quality,
       value: null,
       detail: "Report time unknown",
     });
   }
 
-  const total = Object.values(SCORE_WEIGHTS).reduce((s, w) => s + w, 0);
+  const total = Object.values(W).reduce((s, w) => s + w, 0);
   const assessed = dims.filter((d) => d.value !== null);
   const coverage = assessed.reduce((s, d) => s + d.weight, 0) / total;
   const raw = assessed.length
@@ -256,7 +265,7 @@ export function scoreFacility(input: {
           : "Immediate action required",
     }));
 
-  const numericBand = score === null ? null : bandFor(score);
+  const numericBand = score === null ? null : bandFor(score, P.bands);
   let displayedBand = numericBand;
   if (
     displayedBand &&

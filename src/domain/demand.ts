@@ -25,6 +25,10 @@ export interface DemandEstimate {
   intermittent: boolean;
   method: string;
   notes: string[];
+  /** Present when the rate came from adaptive model selection. */
+  model?: import("./adaptive").ModelChoice;
+  /** The exponentially weighted estimate before adaptive selection. */
+  baseDailyDemand?: number | null;
 }
 
 function mean(xs: number[]): number {

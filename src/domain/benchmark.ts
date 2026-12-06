@@ -1,4 +1,5 @@
 import { addDays } from "../lib/dates";
+import { adaptDemand } from "./adaptive";
 import { estimateDemand, type Observation } from "./demand";
 import type { Policy } from "./policy";
 
@@ -13,14 +14,15 @@ import type { Policy } from "./policy";
  * of observed days are zero, the case it is designed for.
  */
 
-export type MethodId = "lastmile" | "mean_90" | "ma_28" | "ma_7" | "croston_sba";
+export type MethodId = "lastmile" | "mean_90" | "ma_28" | "ma_7" | "croston_sba" | "adaptive";
 
 export const METHOD_LABEL: Record<MethodId, string> = {
-  lastmile: "LASTMILE (weighted mean with surge detection)",
+  lastmile: "Weighted estimate with surge detection",
   mean_90: "Historical mean (90 days)",
   ma_28: "Moving average (28 days)",
   ma_7: "Moving average (7 days)",
   croston_sba: "Croston (SBA), intermittent demand",
+  adaptive: "Adaptive selection (in use)",
 };
 
 export interface MethodScore {
@@ -69,8 +71,15 @@ export function forecastWith(
   observations: Observation[],
   origin: string,
   policy: Policy,
+  cache?: Map<string, number | null>,
 ): number | null {
   switch (method) {
+    case "adaptive": {
+      // Selection sees only windows that end before the origin, so this is a held-out forecast.
+      const history = observations.filter((o) => o.day < origin);
+      return adaptDemand(estimateDemand(history, origin, policy), history, origin, policy, cache)
+        .dailyDemand;
+    }
     case "lastmile":
       return estimateDemand(
         observations.filter((o) => o.day < origin),
@@ -107,8 +116,9 @@ export function benchmarkSeries(
   const observed = observations.filter((o) => o.status === "observed");
   const intermittent =
     observed.length > 0 && observed.filter((o) => o.quantity === 0).length / observed.length > 0.5;
-  const methods: MethodId[] = ["lastmile", "mean_90", "ma_28", "ma_7"];
+  const methods: MethodId[] = ["adaptive", "lastmile", "mean_90", "ma_28", "ma_7"];
   if (intermittent) methods.push("croston_sba");
+  const cache = new Map<string, number | null>();
   const scores = new Map<MethodId, MethodScore>(
     methods.map((m) => [m, { method: m, origins: 0, absError: 0, error: 0, actual: 0 }]),
   );
@@ -121,7 +131,7 @@ export function benchmarkSeries(
       skipped++;
       continue;
     }
-    const forecasts = methods.map((m) => forecastWith(m, observations, origin, policy));
+    const forecasts = methods.map((m) => forecastWith(m, observations, origin, policy, cache));
     if (forecasts.some((f) => f === null)) {
       skipped++;
       continue;

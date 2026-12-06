@@ -5,7 +5,7 @@ import { fmtAge } from "@/lib/format";
 import { getSnapshot } from "@/server/analytics/load";
 import { summarizeNetwork } from "@/server/analytics/summary";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { IMPORT_CONTRACTS, IMPORT_KINDS, type ImportKind } from "@/server/imports/contracts";
 
@@ -18,7 +18,7 @@ export default async function DataPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const { error } = await searchParams;
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const snapshot = await getSnapshot();
   const summary = summarizeNetwork(snapshot);
   const canImport = actor.grants.some(

@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ForbiddenError, ROLES } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { createInvitation, disableUser } from "@/server/auth/users";
 import { getPool } from "@/server/db/pool";
 
@@ -17,7 +17,7 @@ export interface InviteState {
 
 export async function inviteAction(_: InviteState, form: FormData): Promise<InviteState> {
   try {
-    const actor = await requireActor();
+    const actor = await requireMember();
     const input = z
       .object({
         email: z.string().trim().email().max(200),
@@ -57,7 +57,7 @@ export async function inviteAction(_: InviteState, form: FormData): Promise<Invi
 }
 
 export async function disableUserAction(form: FormData): Promise<void> {
-  const actor = await requireActor();
+  const actor = await requireMember();
   await disableUser(getPool(), actor, z.string().uuid().parse(form.get("userId")));
   revalidatePath("/members");
 }

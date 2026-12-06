@@ -4,11 +4,17 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { NAV_GROUPS } from "./nav-config";
 
-export function NavLinks({ compact = false }: { compact?: boolean }) {
+export function NavLinks({
+  compact = false,
+  guest = false,
+}: {
+  compact?: boolean;
+  guest?: boolean;
+}) {
   const pathname = usePathname();
   return (
     <div className="space-y-3">
-      {NAV_GROUPS.map((group) => (
+      {NAV_GROUPS.filter((g) => !(guest && g.heading === "Manage")).map((group) => (
         <div key={group.heading}>
           <p className="px-3 pb-1 text-[0.68rem] font-semibold uppercase tracking-wider text-forest-100/70">
             {group.heading}

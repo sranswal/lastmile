@@ -5,7 +5,6 @@ import { DismissibleTip } from "@/components/ui/dismissible-tip";
 import { MetricCard } from "@/components/ui/metric-card";
 import { DeadlineBadge, RiskBadge } from "@/components/ui/risk-badges";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { DEFAULT_POLICY } from "@/domain/policy";
 import { FACILITY_TYPE_LABEL, fmtAge, fmtDate, fmtDec, fmtInt } from "@/lib/format";
 import {
   getExpiry,
@@ -30,13 +29,17 @@ export default async function PulsePage() {
   const snapshot = await getSnapshot();
   const readiness = await getReadiness();
   const summary = summarizeNetwork(snapshot);
-  const simulated = snapshot.workspace === "exploration";
+  const simulated = snapshot.workspace !== "operational";
   const canSetUp = can(actor, "network.manage");
 
   if (summary.pairsAssessed === 0) {
     return (
       <>
-        <PageHeader asOf={snapshot.asOf} simulated={simulated} />
+        <PageHeader
+          asOf={snapshot.asOf}
+          simulated={simulated}
+          policyVersion={snapshot.policyVersion}
+        />
         <section
           aria-labelledby="no-data"
           className="rounded-panel border border-line bg-surface p-6"
@@ -91,7 +94,7 @@ export default async function PulsePage() {
   const scoreBy = new Map(scores.map((s) => [s.facility.id, s.score]));
   const urgentOrders = procurement.filter((i) => i.recommendation.urgency !== "planned");
   const emergencies = procurement.filter((i) => i.recommendation.urgency === "emergency").length;
-  const horizon = DEFAULT_POLICY.horizonDays;
+  const horizon = snapshot.policy.horizonDays;
   const statusCounts = new Map<string, number>();
   for (const s of interventions.values())
     statusCounts.set(s.status, (statusCounts.get(s.status) ?? 0) + 1);
@@ -99,7 +102,11 @@ export default async function PulsePage() {
 
   return (
     <>
-      <PageHeader asOf={snapshot.asOf} simulated={simulated} />
+      <PageHeader
+        asOf={snapshot.asOf}
+        simulated={simulated}
+        policyVersion={snapshot.policyVersion}
+      />
 
       {!readiness.complete && !simulated ? (
         <p
@@ -422,7 +429,15 @@ export default async function PulsePage() {
   );
 }
 
-function PageHeader({ asOf, simulated }: { asOf: string; simulated: boolean }) {
+function PageHeader({
+  asOf,
+  simulated,
+  policyVersion,
+}: {
+  asOf: string;
+  simulated: boolean;
+  policyVersion: string;
+}) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-2">
       <div>
@@ -432,7 +447,7 @@ function PageHeader({ asOf, simulated }: { asOf: string; simulated: boolean }) {
       <p className="flex items-center gap-2 text-xs text-slate-600">
         {simulated ? <DataStateTag state="simulated" /> : null}
         <span>
-          As of {fmtDate(asOf)} (UTC) · policy {DEFAULT_POLICY.version}
+          As of {fmtDate(asOf)} (UTC) · policy {policyVersion}
         </span>
       </p>
     </header>

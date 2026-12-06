@@ -4,7 +4,6 @@ import { ProposalCard } from "@/components/lifeline/proposal-card";
 import { DataStateTag } from "@/components/ui/data-state-tag";
 import { MetricCard } from "@/components/ui/metric-card";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { DEFAULT_POLICY } from "@/domain/policy";
 import { fmtDate, fmtInt, fmtMoney } from "@/lib/format";
 import { getExpiry, getRescue, getSettings, getSnapshot } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
@@ -77,10 +76,10 @@ export default async function RescuePage() {
       </dl>
 
       <p className="mb-4 rounded-control border border-line bg-surface p-3 text-xs text-slate-600">
-        Eligibility (policy {DEFAULT_POLICY.version}, configurable operational defaults): batch
-        active and not on hold, at least {DEFAULT_POLICY.minShelfLifeAtReceiptDays} days of shelf
+        Eligibility (policy {snapshot.policy.version}, configurable operational defaults): batch
+        active and not on hold, at least {snapshot.policy.minShelfLifeAtReceiptDays} days of shelf
         life left on arrival, and the recipient can use the units at least{" "}
-        {DEFAULT_POLICY.expiryBufferDays} days before expiry after its own stock is used
+        {snapshot.policy.expiryBufferDays} days before expiry after its own stock is used
         first-expiry-first-out. A batch is usable through its expiry date.
       </p>
 
@@ -140,7 +139,7 @@ export default async function RescuePage() {
                   <ProposalCard
                     key={p.id}
                     proposal={p}
-                    horizonDays={DEFAULT_POLICY.horizonDays}
+                    horizonDays={snapshot.policy.horizonDays}
                     currency={settings.currency}
                     action={<ProposalAction proposal={p} actor={actor} active={open} />}
                   />

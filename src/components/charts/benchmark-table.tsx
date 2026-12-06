@@ -41,10 +41,9 @@ export function BenchmarkTable({
         </thead>
         <tbody className="tabular divide-y divide-line">
           {sorted.map((m) => (
-            <tr key={m.method} className={m.method === "lastmile" ? "font-semibold" : undefined}>
+            <tr key={m.method} className={m.method === "adaptive" ? "font-semibold" : undefined}>
               <th scope="row" className="py-1.5 pr-3 font-normal">
                 {m.label}
-                {m.method === "lastmile" ? " (in use)" : ""}
               </th>
               <td className="py-1.5 pr-3 text-right">{m.mae === null ? "n/a" : fmtDec(m.mae)}</td>
               <td className="py-1.5 pr-3 text-right">

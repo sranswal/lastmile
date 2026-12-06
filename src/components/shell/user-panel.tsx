@@ -7,15 +7,28 @@ export interface ShellUser {
   workspace: string;
   workspaces: string[];
   roles: string[];
+  /** ISO time a guest session ends; null for members. */
+  guestUntil?: string | null;
 }
 
 const WORKSPACE_LABEL: Record<string, string> = {
   operational: "Operational",
   exploration: "Exploration (simulated)",
+  guest: "Guest (simulated)",
 };
 
 export function UserPanel({ user, idSuffix = "" }: { user: ShellUser; idSuffix?: string }) {
   const selectId = `workspace${idSuffix}`;
+  if (user.guestUntil)
+    return (
+      <div className="border-t border-forest-800 px-4 py-3 text-xs text-forest-100">
+        <p className="font-semibold text-white">Guest exploration</p>
+        <p className="mt-0.5">
+          Simulated network, read only. Session ends {user.guestUntil.slice(11, 16)} UTC.
+        </p>
+        <SignOutButton label="Leave guest session" />
+      </div>
+    );
   return (
     <div className="border-t border-forest-800 px-4 py-3 text-xs text-forest-100">
       <p className="truncate font-semibold text-white" title={user.email}>

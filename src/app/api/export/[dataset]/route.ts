@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_: Request, { params }: { params: Promise<{ dataset: string }> }) {
   const { actor } = await getSession();
   if (!actor) return new Response("Unauthorized", { status: 401 });
+  if (actor.guest) return new Response("Not available to guests", { status: 403 });
   const { dataset } = await params;
   const pool = getPool();
   let csv: string;

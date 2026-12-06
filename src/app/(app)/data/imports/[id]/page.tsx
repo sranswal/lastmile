@@ -6,7 +6,7 @@ import { fmtInt } from "@/lib/format";
 import type { ConsumptionRow, RowError, StockRow } from "@/server/imports/service";
 import { IMPORT_CONTRACTS, isImportKind } from "@/server/imports/contracts";
 import { MASTER_KINDS, type MasterRow } from "@/server/imports/master";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export default async function ImportPage({
 }) {
   const { id } = await params;
   const { message } = await searchParams;
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { rows } = await getPool().query<{
     kind: string;

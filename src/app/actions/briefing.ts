@@ -2,13 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { recordAuditPool } from "@/server/auth/audit";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { loadNetworkSnapshot } from "@/server/analytics/network";
 
 /** Records the current risk levels as the baseline for the next briefing. */
 export async function markBriefingReviewed(): Promise<void> {
-  const actor = await requireActor();
+  const actor = await requireMember();
   const pool = getPool();
   const snapshot = await loadNetworkSnapshot(pool, { workspace: actor.workspace });
   const severities: Record<string, string> = {};

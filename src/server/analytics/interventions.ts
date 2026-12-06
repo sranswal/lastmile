@@ -1,5 +1,5 @@
 import { summarizeIntervention, type InterventionSummary } from "../../domain/intervention";
-import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
+import type { Policy } from "../../domain/policy";
 import type { RedistributionPlan } from "../../domain/redistribution";
 import type { NetworkSnapshot } from "./network";
 import type { ProcurementItem } from "./procurement";
@@ -9,7 +9,7 @@ export function interventionsFromSnapshot(
   snapshot: NetworkSnapshot,
   plan: RedistributionPlan,
   procurement: ProcurementItem[],
-  policy: Policy = DEFAULT_POLICY,
+  policy: Policy = snapshot.policy,
 ): Map<string, InterventionSummary> {
   const plans = new Map(plan.recipients.map((r) => [`${r.recipient.id}|${r.medicine.id}`, r]));
   const orders = new Map(

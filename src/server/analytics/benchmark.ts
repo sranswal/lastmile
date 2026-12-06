@@ -4,7 +4,7 @@ import {
   type MethodId,
   type MethodSummary,
 } from "../../domain/benchmark";
-import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
+import type { Policy } from "../../domain/policy";
 import { calibrateSeries, type CalibrationCounts } from "../../domain/uncertainty";
 import type { NetworkSnapshot } from "./network";
 
@@ -33,7 +33,7 @@ const median = (xs: number[]) => {
 /** Rolling-origin comparison of forecast methods over every series in the snapshot. Deterministic. */
 export function networkForecastBenchmark(
   snapshot: NetworkSnapshot,
-  policy: Policy = DEFAULT_POLICY,
+  policy: Policy = snapshot.policy,
 ): NetworkBenchmark {
   const regular: ReturnType<typeof benchmarkSeries>["scores"] = [];
   const intermittentScores: typeof regular = [];
@@ -81,7 +81,7 @@ export function networkForecastBenchmark(
     }
     return total;
   });
-  const methods: MethodId[] = ["lastmile", "mean_90", "ma_28", "ma_7"];
+  const methods: MethodId[] = ["adaptive", "lastmile", "mean_90", "ma_28", "ma_7"];
   return {
     calibration,
     series,

@@ -14,7 +14,7 @@ import { addDays, diffDays, todayUtc } from "@/lib/dates";
 import { fmtAge, fmtDate, fmtInt, fmtMoney } from "@/lib/format";
 import { getSettings } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
-import { requireActor } from "@/server/auth/session";
+import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listBatches, listFacilities, listMedicines } from "@/server/network/queries";
 
@@ -34,7 +34,7 @@ export default async function InventoryPage({
   searchParams: Promise<{ facility?: string; all?: string }>;
 }) {
   const sp = await searchParams;
-  const actor = await requireActor();
+  const actor = await requireMember({ page: true });
   const pool = getPool();
   const [facilities, medicines, settings] = await Promise.all([
     listFacilities(pool, actor.workspace),

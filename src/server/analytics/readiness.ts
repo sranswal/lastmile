@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { DEFAULT_POLICY } from "../../domain/policy";
+
 import type { NetworkSnapshot } from "./network";
 
 /*
@@ -222,7 +222,7 @@ export async function loadReadiness(
         pairs.length === 0
           ? "Record inventory first."
           : insufficient.length
-            ? `${plural(insufficient.length, "stocked medicine")} with fewer than ${DEFAULT_POLICY.minObservedDays} observed days of history.`
+            ? `${plural(insufficient.length, "stocked medicine")} with fewer than ${snapshot.policy.minObservedDays} observed days of history.`
             : `All ${plural(pairs.length, "stocked medicine")} have enough history to forecast.`,
       href: "/data#import",
     },
@@ -256,7 +256,7 @@ export async function loadReadiness(
     pairs.length === 0
       ? "Needs inventory and consumption history."
       : forecastable.length === 0
-        ? `Needs at least ${DEFAULT_POLICY.minObservedDays} observed days of consumption per medicine.`
+        ? `Needs at least ${snapshot.policy.minObservedDays} observed days of consumption per medicine.`
         : null;
   const capabilities: Capability[] = [
     cap(
@@ -289,7 +289,7 @@ export async function loadReadiness(
       "/source",
       r.supplier_items === 0 ? "Needs supplier items with lead times." : noForecast,
       gaps.medicinesWithoutSupplier.length
-        ? `No supplier for ${gaps.medicinesWithoutSupplier.length} stocked medicines; a ${DEFAULT_POLICY.defaultLeadTimeDays}-day lead time is assumed.`
+        ? `No supplier for ${gaps.medicinesWithoutSupplier.length} stocked medicines; a ${snapshot.policy.defaultLeadTimeDays}-day lead time is assumed.`
         : gaps.supplierItemsWithoutCost
           ? `${gaps.supplierItemsWithoutCost} supplier items have no price; order costs show as unavailable.`
           : null,
