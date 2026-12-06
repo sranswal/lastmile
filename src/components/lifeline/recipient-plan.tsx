@@ -3,6 +3,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import type { DonorDecision, RecipientPlan, TransferProposal } from "@/domain/redistribution";
 import { DEFAULT_POLICY } from "@/domain/policy";
 import { fmtInt } from "@/lib/format";
+import type { InterventionSummary } from "@/domain/intervention";
+import { InterventionSummaryPanel } from "./intervention-summary";
 import { ProposalCard } from "./proposal-card";
 
 const REASON: Record<string, string> = {
@@ -39,9 +41,12 @@ export function RecipientPlanView({
   showHeading = true,
   renderAction,
   currency,
+  summary,
 }: {
   plan: RecipientPlan;
   currency: string | null;
+  /** The consolidated plan; when given it replaces the plain quantity summary. */
+  summary?: InterventionSummary;
   showHeading?: boolean;
   /** Renders the workflow control for a proposal (for example, submit for approval). */
   renderAction?: (p: TransferProposal) => React.ReactNode;
@@ -89,6 +94,7 @@ export function RecipientPlanView({
         </ul>
       </details>
 
+      {summary ? <InterventionSummaryPanel s={summary} unit={unit} horizonDays={horizon} /> : null}
       <p className="mb-3 text-sm">
         Needs about{" "}
         <strong className="tabular">
@@ -100,13 +106,12 @@ export function RecipientPlanView({
             <strong className="tabular">
               {fmtInt(plan.residual.needUnits)} {unit}s
             </strong>{" "}
-            remain unsourced after redistribution.
+            of that quantity could not be sourced by transfer.
           </span>
         ) : plan.proposals.length > 0 ? (
-          "Proposed transfers cover this quantity."
+          "The proposed transfers together supply this quantity."
         ) : null}
       </p>
-
       {plan.limitation ? (
         <p
           role="note"
@@ -122,9 +127,14 @@ export function RecipientPlanView({
         </p>
       ) : (
         <div className="space-y-3">
-          {plan.proposals.map((p) => (
+          {plan.proposals.map((p, i) => (
             <ProposalCard
               key={p.id}
+              step={
+                plan.proposals.length > 1
+                  ? { index: i + 1, role: summary?.steps[i]?.role ?? null }
+                  : undefined
+              }
               proposal={p}
               horizonDays={horizon}
               currency={currency}

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Assessment } from "../../domain/assess";
-import type { RedistributionPlan } from "../../domain/redistribution";
+import { REJECTION_NATURE, type RedistributionPlan } from "../../domain/redistribution";
 import { can, type Actor } from "../auth/permissions";
 import type { NetworkSnapshot, PairAssessment } from "../analytics/network";
 import type { ProcurementItem } from "../analytics/procurement";
@@ -297,9 +297,25 @@ export const TOOLS: ToolDefinition<never>[] = [
           })),
           donorDecisions: r.decisions.slice(0, 20).map((d) => ({
             donor: d.donor.name,
+            donorCode: d.donor.code,
             status: d.status,
             reason: d.code,
+            reasonLabel:
+              d.code in REJECTION_NATURE
+                ? REJECTION_NATURE[d.code as keyof typeof REJECTION_NATURE].label
+                : d.code === "not_needed"
+                  ? "Feasible alternative"
+                  : "Selected",
+            nature:
+              d.code in REJECTION_NATURE
+                ? REJECTION_NATURE[d.code as keyof typeof REJECTION_NATURE].nature
+                : null,
+            howItCouldChange:
+              d.code in REJECTION_NATURE
+                ? REJECTION_NATURE[d.code as keyof typeof REJECTION_NATURE].resolve
+                : null,
             detail: d.detail,
+            feasibleUnits: d.feasibleUnits ?? null,
           })),
         },
         links: [

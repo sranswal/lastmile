@@ -14,7 +14,7 @@ const latest = (page: Page) => page.getByRole("status").filter({ hasText: "Lates
 
 test("recipient operator submits the recommended transfer for approval", async ({ page }) => {
   await signIn(page, "riverbend.operator@lastmile.demo");
-  await page.goto("/lifeline");
+  await page.goto("/lifeline?q=Riverbend");
   const plan = page.getByRole("region", { name: /Oxytocin injection.*for Riverbend/ });
   const card = plan.getByRole("article", {
     name: /from Northfield District Hospital to Riverbend/,

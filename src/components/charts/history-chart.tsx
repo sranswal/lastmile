@@ -35,10 +35,9 @@ export function HistoryChart({
         aria-labelledby="hist-title hist-desc"
         className="w-full"
       >
-        <title id="hist-title">Observed daily consumption, last {days.length} days</title>
+        <title id="hist-title">{`Observed daily consumption, last ${days.length} days`}</title>
         <desc id="hist-desc">
-          Units dispensed per day. {censored} day(s) were stockout-censored and {missing} day(s)
-          have no record.
+          {`Units dispensed per day. ${censored} day(s) were stockout-censored and ${missing} day(s) have no record.`}
         </desc>
         {[0, 0.5, 1].map((f) => (
           <g key={f}>

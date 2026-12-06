@@ -1,26 +1,26 @@
+import { MobileNav } from "./mobile-nav";
 import { NavLinks } from "./nav-links";
 import { UserPanel, type ShellUser } from "./user-panel";
 
 export function AppShell({ children, user }: { children: React.ReactNode; user: ShellUser }) {
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[17rem_1fr]">
+    <div className="min-h-dvh overflow-x-clip md:grid md:grid-cols-[17rem_1fr]">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2"
       >
         Skip to main content
       </a>
-      <aside className="no-print flex flex-col bg-forest-900 text-white md:sticky md:top-0 md:h-dvh">
-        <div className="flex items-center gap-2 px-4 py-4 md:flex-col md:items-start md:gap-0 md:px-5 md:py-6">
+      <MobileNav account={<UserPanel user={user} idSuffix="-mobile" />} />
+      <aside className="no-print hidden flex-col bg-forest-900 text-white md:sticky md:top-0 md:flex md:h-dvh">
+        <div className="flex flex-col px-5 py-5">
           <span className="font-display text-xl font-extrabold tracking-wide">
             LAST<span className="text-mint-500">MILE</span>
           </span>
-          <span className="hidden text-xs text-forest-100/80 md:block">
-            Predictive Medicine Security Network
-          </span>
+          <span className="text-xs text-forest-100/80">Predictive Medicine Security Network</span>
         </div>
-        <nav aria-label="Primary" className="px-2 pb-3 md:flex-1 md:overflow-y-auto md:px-3">
-          <NavLinks orientation="vertical" />
+        <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 pb-3">
+          <NavLinks />
         </nav>
         <UserPanel user={user} />
       </aside>

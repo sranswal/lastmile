@@ -53,12 +53,25 @@ export interface Party {
   batches: BatchRecord[];
 }
 
+/**
+ * How shortages are queued and donors chosen. Every strategy applies the same hard checks (donor
+ * safety stock, shelf life, route and cold chain, recipient use before expiry); they differ only in
+ * ordering, so they can be compared fairly.
+ *   lastmile         priority order (criticality, urgency, access); best outcome, then fastest arrival
+ *   fcfs             shortages in queue order (facility code), first useful donor in list order
+ *   nearest          priority order; the useful donor with the shortest transit
+ *   largest_surplus  priority order; the useful donor able to release the most units
+ */
+export type AllocationStrategy = "lastmile" | "fcfs" | "nearest" | "largest_surplus";
+
 export interface PlanInput {
   asOf: string;
   now: Date;
   policy: Policy;
   parties: Party[];
   routes: RouteRecord[];
+  /** Defaults to the LASTMILE strategy. */
+  allocation?: AllocationStrategy;
 }
 
 export type RejectionCode =
@@ -74,6 +87,77 @@ export type RejectionCode =
   | "recipient_cannot_consume_before_expiry"
   | "no_benefit"
   | "incompatible_formulation";
+
+/**
+ * Whether a rejection is likely to change on its own. Temporary reasons clear with new data or a
+ * reopened route; current-state reasons depend on today's stock and demand; structural reasons
+ * need a change to the network itself (a new route, a cold-chain vehicle) or are permanent.
+ */
+export const REJECTION_NATURE: Record<
+  RejectionCode,
+  { nature: "temporary" | "current_state" | "structural"; label: string; resolve: string }
+> = {
+  donor_demand_unknown: {
+    nature: "temporary",
+    label: "Donor demand unknown",
+    resolve: "Record consumption history at the donor.",
+  },
+  donor_inventory_stale: {
+    nature: "temporary",
+    label: "Donor inventory stale",
+    resolve: "Update the donor's stock count.",
+  },
+  donor_no_stock: {
+    nature: "current_state",
+    label: "No usable stock",
+    resolve: "None while the donor holds no usable stock.",
+  },
+  donor_safety_stock: {
+    nature: "current_state",
+    label: "Would breach donor safety stock",
+    resolve: "Changes as the donor's stock and demand change.",
+  },
+  no_route: {
+    nature: "structural",
+    label: "No route",
+    resolve: "Add a transport route between the facilities.",
+  },
+  route_unavailable: {
+    nature: "temporary",
+    label: "Route closed",
+    resolve: "Reopen the route when it is passable.",
+  },
+  cold_chain_unsupported: {
+    nature: "structural",
+    label: "Cold chain not supported",
+    resolve: "Use a cold-chain capable route.",
+  },
+  arrives_beyond_horizon: {
+    nature: "structural",
+    label: "Arrives beyond horizon",
+    resolve: "Only a faster route would help.",
+  },
+  no_eligible_batch: {
+    nature: "current_state",
+    label: "No batch with enough shelf life",
+    resolve: "Depends on the donor's batches.",
+  },
+  recipient_cannot_consume_before_expiry: {
+    nature: "current_state",
+    label: "Recipient could not use it before expiry",
+    resolve: "Depends on the recipient's demand.",
+  },
+  no_benefit: {
+    nature: "current_state",
+    label: "No benefit",
+    resolve: "A transfer would arrive too late or too small to help.",
+  },
+  incompatible_formulation: {
+    nature: "structural",
+    label: "Incompatible formulation",
+    resolve: "Different strength or form; never substituted.",
+  },
+};
 
 export interface Check {
   id: string;
@@ -581,6 +665,7 @@ function classify(
 
 export function planRedistribution(input: PlanInput): RedistributionPlan {
   const { policy, asOf, now } = input;
+  const strategy = input.allocation ?? "lastmile";
   const nowOffsetHours = (now.getTime() - Date.parse(`${asOf}T00:00:00Z`)) / 3_600_000;
   const ctx: Ctx = { asOf, now, policy, nowOffsetHours };
 
@@ -636,12 +721,13 @@ export function planRedistribution(input: PlanInput): RedistributionPlan {
         return { recipient, need, priority };
       })
       .filter((c) => c.need > 0)
-      .sort(
-        (a, b) =>
-          b.priority.weight - a.priority.weight ||
-          (a.recipient.assessment.pessimisticStockoutInDays ?? Infinity) -
-            (b.recipient.assessment.pessimisticStockoutInDays ?? Infinity) ||
-          a.recipient.facility.code.localeCompare(b.recipient.facility.code),
+      .sort((a, b) =>
+        strategy === "fcfs"
+          ? a.recipient.facility.code.localeCompare(b.recipient.facility.code)
+          : b.priority.weight - a.priority.weight ||
+            (a.recipient.assessment.pessimisticStockoutInDays ?? Infinity) -
+              (b.recipient.assessment.pessimisticStockoutInDays ?? Infinity) ||
+            a.recipient.facility.code.localeCompare(b.recipient.facility.code),
       );
 
     for (const { recipient, need, priority } of candidates) {
@@ -706,12 +792,19 @@ export function planRedistribution(input: PlanInput): RedistributionPlan {
           });
         }
         if (useful.length === 0) break;
-        useful.sort(
-          (x, y) =>
-            OUTCOME_RANK[y.outcome!] - OUTCOME_RANK[x.outcome!] ||
-            x.e.transfer.totalHours - y.e.transfer.totalHours ||
-            (x.e.transfer.route.cost ?? Infinity) - (y.e.transfer.route.cost ?? Infinity) ||
-            x.donor.facility.code.localeCompare(y.donor.facility.code),
+        useful.sort((x, y) =>
+          strategy === "fcfs"
+            ? x.donor.facility.code.localeCompare(y.donor.facility.code)
+            : strategy === "nearest"
+              ? x.e.transfer.route.hours - y.e.transfer.route.hours ||
+                x.donor.facility.code.localeCompare(y.donor.facility.code)
+              : strategy === "largest_surplus"
+                ? y.e.quantity - x.e.quantity ||
+                  x.donor.facility.code.localeCompare(y.donor.facility.code)
+                : OUTCOME_RANK[y.outcome!] - OUTCOME_RANK[x.outcome!] ||
+                  x.e.transfer.totalHours - y.e.transfer.totalHours ||
+                  (x.e.transfer.route.cost ?? Infinity) - (y.e.transfer.route.cost ?? Infinity) ||
+                  x.donor.facility.code.localeCompare(y.donor.facility.code),
         );
         const chosen = useful[0]!;
         const t = chosen.e.transfer;
@@ -1041,12 +1134,14 @@ export interface RescueOpportunity {
   note: string;
 }
 
-const RESCUE_LOOKAHEAD_DAYS = 120;
+/** How far ahead expiry rescue looks for batches that will expire unused. */
+export const RESCUE_LOOKAHEAD_DAYS = 120;
 
 /** `committed` removes stock already claimed by other proposals, so the same units are not counted as at risk. */
 export function findAtRiskBatches(
   input: PlanInput,
   committed?: Map<string, Removals>,
+  lookaheadDays: number = RESCUE_LOOKAHEAD_DAYS,
 ): AtRiskBatch[] {
   const { policy, asOf, now } = input;
   const ctx: Ctx = {
@@ -1062,7 +1157,7 @@ export function findAtRiskBatches(
       .filter((b) => b.status === "active" && usableUnits(b) > 0)
       .reduce((m, b) => (b.expiryDate > m ? b.expiryDate : m), asOf);
     const horizon = Math.min(
-      RESCUE_LOOKAHEAD_DAYS,
+      lookaheadDays,
       Math.max(policy.horizonDays, diffDays(asOf, latest) + 2),
     );
     const r = project(ctx, party, {

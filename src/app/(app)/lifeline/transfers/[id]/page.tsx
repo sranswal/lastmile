@@ -13,7 +13,8 @@ import { PrintButton } from "@/components/ui/print-button";
 import { TransferStatusBadge } from "@/components/lifeline/transfer-status";
 import { DataStateTag } from "@/components/ui/data-state-tag";
 import type { TransferProposal } from "@/domain/redistribution";
-import { fmtDays, fmtDec, fmtInt } from "@/lib/format";
+import { fmtDays, fmtDuration, fmtInt, fmtMoney } from "@/lib/format";
+import { getSettings } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
@@ -112,9 +113,15 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
               <Fact label="Planned" value={`${fmtInt(t.quantity)} ${unit}s`} />
               <Fact label="Dispatched" value={`${fmtInt(t.dispatched)} ${unit}s`} />
               <Fact label="Received / lost" value={`${fmtInt(t.received)} / ${fmtInt(t.lost)}`} />
-              <Fact label="Transit (simulated estimate)" value={`${fmtDec(t.transitHours)} h`} />
+              <Fact
+                label="Transit (estimate from route record)"
+                value={fmtDuration(t.transitHours)}
+              />
               <Fact label="Expected arrival" value={fmtTime(t.expectedArrival)} />
-              <Fact label="Transport cost (estimate)" value={fmtInt(t.transportCost)} />
+              <Fact
+                label="Transport cost (estimate)"
+                value={fmtMoney(t.transportCost, (await getSettings()).currency)}
+              />
               <Fact label="Submitted by" value={t.proposedBy.email} />
               <Fact
                 label="Decided by"

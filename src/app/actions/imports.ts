@@ -6,18 +6,21 @@ import { ForbiddenError } from "@/server/auth/permissions";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { InventoryError } from "@/server/inventory/errors";
-import { applyImport, ImportError, previewImport, type ImportKind } from "@/server/imports/service";
+import { isImportKind } from "@/server/imports/contracts";
+import { applyImport, ImportError, previewImport } from "@/server/imports/service";
 
 export async function uploadImportAction(form: FormData): Promise<void> {
   const actor = await requireActor();
   const kind = form.get("kind");
   const file = form.get("file");
-  if ((kind !== "consumption" && kind !== "stock_count") || !(file instanceof File))
-    redirect("/data?error=" + encodeURIComponent("Choose an import type and a CSV file."));
+  if (!isImportKind(kind) || !(file instanceof File))
+    redirect(
+      "/data?error=" + encodeURIComponent("Choose an import type and a CSV file.") + "#import",
+    );
   let id: string;
   try {
     id = await previewImport(getPool(), actor, {
-      kind: kind as ImportKind,
+      kind,
       fileName: file.name,
       bytes: new Uint8Array(await file.arrayBuffer()),
       asOf: todayUtc(),
@@ -27,7 +30,8 @@ export async function uploadImportAction(form: FormData): Promise<void> {
       "/data?error=" +
         encodeURIComponent(
           e instanceof ImportError ? e.message : "The file could not be processed.",
-        ),
+        ) +
+        "#import",
     );
   }
   redirect(`/data/imports/${id}`);

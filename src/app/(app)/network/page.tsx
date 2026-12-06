@@ -107,9 +107,21 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
     [actor.workspace],
   );
 
-  const byId = new Map(snapshot.facilities.map((f) => [f.id, f]));
+  // Facilities without a recorded map position are placed on a ring, in code order, and marked.
+  const unplaced = snapshot.facilities.filter((f) => f.x === null || f.y === null);
+  const point = new Map<string, { x: number; y: number; auto: boolean }>();
+  for (const f of snapshot.facilities)
+    if (f.x !== null && f.y !== null) point.set(f.id, { x: px(f.x), y: py(f.y), auto: false });
+  unplaced.forEach((f, i) => {
+    const t = (2 * Math.PI * i) / Math.max(1, unplaced.length) - Math.PI / 2;
+    point.set(f.id, {
+      x: W / 2 + Math.cos(t) * (W / 2 - 90),
+      y: H / 2 + Math.sin(t) * (H / 2 - 60),
+      auto: true,
+    });
+  });
   const nodes = snapshot.facilities
-    .filter((f) => f.x !== null && f.y !== null && (!sp.type || f.type === sp.type))
+    .filter((f) => !sp.type || f.type === sp.type)
     .map((f) => {
       const pairs = snapshot.pairs.filter(
         (p) => p.facility.id === f.id && (!medicine || p.medicine.id === medicine.id),
@@ -155,9 +167,37 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
             ["reserved", "dispatched", "in_transit"].includes(t.status) &&
             (!medicine || t.medicine.id === medicine.id),
         );
-  const pos = (id: string) => {
-    const f = byId.get(id);
-    return f && f.x !== null && f.y !== null ? { x: px(f.x), y: py(f.y) } : null;
+  const pos = (id: string) => point.get(id) ?? null;
+  // Put each label on the side of its marker that is furthest from the routes meeting there.
+  const LABEL_SPOTS = [
+    { dx: 0, dy: 28, anchor: "middle" as const, angle: Math.PI / 2 },
+    { dx: 0, dy: -20, anchor: "middle" as const, angle: -Math.PI / 2 },
+    { dx: 20, dy: 4, anchor: "start" as const, angle: 0 },
+    { dx: -20, dy: 4, anchor: "end" as const, angle: Math.PI },
+  ];
+  const labelSpot = (id: string) => {
+    const here = pos(id)!;
+    const angles = snapshot.routes
+      .filter((r) => r.fromFacilityId === id || r.toFacilityId === id)
+      .map((r) => pos(r.fromFacilityId === id ? r.toFacilityId : r.fromFacilityId))
+      .filter((o): o is NonNullable<typeof o> => o !== null)
+      .map((o) => Math.atan2(o.y - here.y, o.x - here.x));
+    const gap = (a: number, b: number) => {
+      const d = Math.abs(a - b) % (2 * Math.PI);
+      return d > Math.PI ? 2 * Math.PI - d : d;
+    };
+    return LABEL_SPOTS.reduce(
+      (best, s) => {
+        const clearance = angles.length ? Math.min(...angles.map((a) => gap(a, s.angle))) : Math.PI;
+        return clearance > best.clearance + 0.35 ? { spot: s, clearance } : best;
+      },
+      {
+        spot: LABEL_SPOTS[0]!,
+        clearance: angles.length
+          ? Math.min(...angles.map((a) => gap(a, LABEL_SPOTS[0]!.angle)))
+          : Math.PI,
+      },
+    ).spot;
   };
 
   return (
@@ -170,7 +210,7 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
             progress
           </p>
         </div>
-        <DataStateTag state="simulated" />
+        {snapshot.workspace === "exploration" ? <DataStateTag state="simulated" /> : null}
       </header>
 
       <form
@@ -333,13 +373,13 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
                 strokeWidth="3.5"
                 markerEnd="url(#arrow-active)"
               >
-                <title>{`Transfer ${t.seq} (${t.status}): ${t.quantity} ${t.medicine.unit}s of ${t.medicine.name}. Arrival is a simulated estimate, not live tracking.`}</title>
+                <title>{`Transfer ${t.seq} (${t.status}): ${t.quantity} ${t.medicine.unit}s of ${t.medicine.name}. Arrival is an estimate from the route record, not live tracking.`}</title>
               </line>
             );
           })}
           {nodes.map((n) => {
-            const x = px(n.f.x!);
-            const y = py(n.f.y!);
+            const { x, y, auto } = pos(n.f.id)!;
+            const spot = labelSpot(n.f.id);
             return (
               <a
                 key={n.f.id}
@@ -362,14 +402,20 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
                 ) : null}
                 <Marker shape={SHAPE[n.worst]} x={x} y={y} fill={FILL[n.worst]} />
                 <text
-                  x={x}
-                  y={y + 28}
-                  textAnchor="middle"
+                  x={x + spot.dx}
+                  y={y + spot.dy}
+                  textAnchor={spot.anchor}
                   fontSize="12"
                   fill="#0f1f1e"
                   fontWeight="600"
+                  // A white halo keeps the label readable where it crosses a route line.
+                  stroke="#ffffff"
+                  strokeWidth="4"
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
                 >
                   {n.f.code.replace("SIM-", "")}
+                  {auto ? " *" : ""}
                 </text>
               </a>
             );
@@ -391,8 +437,13 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
             </span>
           ) : null}
           <span>
-            Positions are schematic. Travel times are simulated estimates, not live tracking.
+            Positions are schematic. Travel times come from route records, not live tracking.
           </span>
+          {unplaced.length ? (
+            <span>
+              * No map position recorded; placed automatically. Set one in Admin, Facilities.
+            </span>
+          ) : null}
         </figcaption>
       </figure>
 

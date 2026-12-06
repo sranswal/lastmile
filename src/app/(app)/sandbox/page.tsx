@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { runScenarioAction } from "@/app/actions/sandbox";
+import { runCustomScenarioAction, runScenarioAction } from "@/app/actions/sandbox";
+import { getSnapshot } from "@/server/analytics/load";
 import { DataStateTag } from "@/components/ui/data-state-tag";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
@@ -26,6 +27,20 @@ export default async function SandboxPage({
     "SELECT id, seq, name, created_at, as_of, data_fingerprint FROM simulation_run WHERE workspace = $1 ORDER BY created_at DESC LIMIT 15",
     [actor.workspace],
   );
+  const snapshot = await getSnapshot();
+  // The presets name simulated facilities and medicines, so they apply only to that workspace.
+  const presets = actor.workspace === "exploration" ? PRESETS : [];
+  const EVENT_OPTIONS = [
+    ["none", "No event"],
+    ["demand_surge", "Demand surge (value: multiplier, e.g. 2)"],
+    ["supplier_delay", "Supplier delay (value: days late)"],
+    ["supplier_failure", "Supplier failure (orders cancelled)"],
+    ["route_closure", "Route closure (all routes of the facility)"],
+    ["inventory_loss", "Inventory loss (value: % of usable stock)"],
+    ["expiry_emergency", "Expiry emergency (value: days until expiry)"],
+    ["transfer_capacity", "Transfer capacity (value: max transfers)"],
+  ];
+  const control = "rounded-control border border-line bg-white px-2 py-1 text-sm";
 
   return (
     <>
@@ -48,71 +63,203 @@ export default async function SandboxPage({
         </p>
       ) : null}
 
-      <section aria-labelledby="presets" className="mb-8">
-        <h2 id="presets" className="mb-2 font-display text-lg font-semibold text-forest-900">
-          Run a scenario
+      <section aria-labelledby="custom-heading" id="custom" className="mb-8">
+        <h2 id="custom-heading" className="mb-2 font-display text-lg font-semibold text-forest-900">
+          Build a scenario
         </h2>
-        <p className="mb-3 text-sm text-slate-600">
-          Each scenario changes an in-memory copy of current stock, orders, and routes. The
-          forecasting, redistribution, and procurement engines then run on that copy, and every
-          strategy is played forward over seeded demand paths. Using the same seed on the same
-          records gives the same result.
-        </p>
-        <div className="grid gap-3 md:grid-cols-2">
-          {PRESETS.map((p) => (
-            <form
-              key={p.id}
-              action={runScenarioAction}
-              className="rounded-panel border border-line bg-surface p-4"
-            >
-              <input type="hidden" name="preset" value={p.id} />
-              <h3 className="font-display text-base font-semibold text-forest-900">{p.title}</h3>
-              <p className="mb-3 text-sm text-slate-600">{p.description}</p>
-              <div className="flex flex-wrap items-end gap-3 text-sm">
-                <label className="flex flex-col">
-                  <span className="text-xs text-slate-600">Days</span>
-                  <input
-                    type="number"
-                    name="horizonDays"
-                    min={7}
-                    max={56}
-                    defaultValue={p.scenario.horizonDays}
-                    className="tabular w-20 rounded-control border border-line px-2 py-1"
-                  />
+        {snapshot.pairs.length === 0 ? (
+          <p className="rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
+            Scenarios need facilities with stock and consumption history.{" "}
+            <Link className="underline" href="/admin">
+              Complete network setup
+            </Link>
+          </p>
+        ) : (
+          <form
+            action={runCustomScenarioAction}
+            aria-label="Custom scenario"
+            className="space-y-3 rounded-panel border border-line bg-surface p-4 text-sm"
+          >
+            <label className="flex max-w-md flex-col gap-1">
+              <span className="text-xs font-semibold text-slate-600">Scenario name</span>
+              <input
+                name="name"
+                maxLength={120}
+                placeholder="e.g. Monsoon road closure"
+                className={control}
+              />
+            </label>
+            {[0, 1, 2].map((i) => (
+              <fieldset
+                key={i}
+                className="grid gap-2 rounded-control border border-line p-2 sm:grid-cols-4"
+              >
+                <legend className="px-1 text-xs font-semibold text-slate-600">Event {i + 1}</legend>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-600">Type</span>
+                  <select name={`type${i}`} defaultValue="none" className={control}>
+                    {EVENT_OPTIONS.map(([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <label className="flex flex-col">
-                  <span className="text-xs text-slate-600">Demand paths</span>
-                  <input
-                    type="number"
-                    name="paths"
-                    min={1}
-                    max={200}
-                    defaultValue={p.scenario.paths}
-                    className="tabular w-24 rounded-control border border-line px-2 py-1"
-                  />
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-600">Facility</span>
+                  <select name={`facility${i}`} className={control}>
+                    <option value="*">All facilities</option>
+                    {snapshot.facilities.map((f) => (
+                      <option key={f.id} value={f.code}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <label className="flex flex-col">
-                  <span className="text-xs text-slate-600">Seed</span>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-600">Medicine</span>
+                  <select name={`medicine${i}`} className={control}>
+                    <option value="*">All medicines</option>
+                    {snapshot.medicines.map((m) => (
+                      <option key={m.id} value={m.code}>
+                        {m.name} {m.strength}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs text-slate-600">Value</span>
                   <input
                     type="number"
-                    name="seed"
+                    name={`value${i}`}
+                    step="any"
                     min={0}
-                    defaultValue={p.scenario.seed}
-                    className="tabular w-24 rounded-control border border-line px-2 py-1"
+                    className={`tabular ${control}`}
                   />
                 </label>
-                <button
-                  type="submit"
-                  className="rounded-control bg-forest-900 px-4 py-2 font-semibold text-white hover:bg-forest-800"
-                >
-                  Run
-                </button>
-              </div>
-            </form>
-          ))}
-        </div>
+              </fieldset>
+            ))}
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col">
+                <span className="text-xs text-slate-600">Days</span>
+                <input
+                  type="number"
+                  name="horizonDays"
+                  min={7}
+                  max={56}
+                  defaultValue={28}
+                  className={`tabular w-20 ${control}`}
+                />
+              </label>
+              <label className="flex flex-col">
+                <span className="text-xs text-slate-600">Demand paths</span>
+                <input
+                  type="number"
+                  name="paths"
+                  min={1}
+                  max={200}
+                  defaultValue={50}
+                  className={`tabular w-24 ${control}`}
+                />
+              </label>
+              <label className="flex flex-col">
+                <span className="text-xs text-slate-600">Seed</span>
+                <input
+                  type="number"
+                  name="seed"
+                  min={0}
+                  defaultValue={1}
+                  className={`tabular w-24 ${control}`}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-slate-600">
+                <input type="checkbox" name="compareAllocation" className="size-4" />
+                Also compare allocation strategies (slower)
+              </label>
+              <button
+                type="submit"
+                className="rounded-control bg-forest-900 px-4 py-2 font-semibold text-white hover:bg-forest-800"
+              >
+                Run scenario
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Supplier events apply to the chosen medicine; route closures to the chosen facility.
+              At least one event is required.
+            </p>
+          </form>
+        )}
       </section>
-
+      {presets.length > 0 ? (
+        <section aria-labelledby="presets" className="mb-8">
+          <h2 id="presets" className="mb-2 font-display text-lg font-semibold text-forest-900">
+            Run a scenario
+          </h2>
+          <p className="mb-3 text-sm text-slate-600">
+            Each scenario changes an in-memory copy of current stock, orders, and routes. The
+            forecasting, redistribution, and procurement engines then run on that copy, and every
+            strategy is played forward over seeded demand paths. Using the same seed on the same
+            records gives the same result.
+          </p>
+          <div className="grid gap-3 md:grid-cols-2">
+            {presets.map((p) => (
+              <form
+                key={p.id}
+                action={runScenarioAction}
+                className="rounded-panel border border-line bg-surface p-4"
+              >
+                <input type="hidden" name="preset" value={p.id} />
+                <h3 className="font-display text-base font-semibold text-forest-900">{p.title}</h3>
+                <p className="mb-3 text-sm text-slate-600">{p.description}</p>
+                <div className="flex flex-wrap items-end gap-3 text-sm">
+                  <label className="flex flex-col">
+                    <span className="text-xs text-slate-600">Days</span>
+                    <input
+                      type="number"
+                      name="horizonDays"
+                      min={7}
+                      max={56}
+                      defaultValue={p.scenario.horizonDays}
+                      className="tabular w-20 rounded-control border border-line px-2 py-1"
+                    />
+                  </label>
+                  <label className="flex flex-col">
+                    <span className="text-xs text-slate-600">Demand paths</span>
+                    <input
+                      type="number"
+                      name="paths"
+                      min={1}
+                      max={200}
+                      defaultValue={p.scenario.paths}
+                      className="tabular w-24 rounded-control border border-line px-2 py-1"
+                    />
+                  </label>
+                  <label className="flex flex-col">
+                    <span className="text-xs text-slate-600">Seed</span>
+                    <input
+                      type="number"
+                      name="seed"
+                      min={0}
+                      defaultValue={p.scenario.seed}
+                      className="tabular w-24 rounded-control border border-line px-2 py-1"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-slate-600">
+                    <input type="checkbox" name="compareAllocation" className="size-4" />
+                    Also compare allocation strategies (slower)
+                  </label>
+                  <button
+                    type="submit"
+                    className="rounded-control bg-forest-900 px-4 py-2 font-semibold text-white hover:bg-forest-800"
+                  >
+                    Run
+                  </button>
+                </div>
+              </form>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <section aria-labelledby="runs">
         <h2 id="runs" className="mb-2 font-display text-lg font-semibold text-forest-900">
           Recent runs

@@ -5,8 +5,8 @@ import { DataStateTag } from "@/components/ui/data-state-tag";
 import { MetricCard } from "@/components/ui/metric-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DEFAULT_POLICY } from "@/domain/policy";
-import { fmtInt } from "@/lib/format";
-import { getRescue, getSettings, getSnapshot } from "@/server/analytics/load";
+import { fmtDate, fmtInt, fmtMoney } from "@/lib/format";
+import { getExpiry, getRescue, getSettings, getSnapshot } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listTransfers } from "@/server/transfers/queries";
@@ -16,20 +16,19 @@ export const metadata = { title: "Rescue" };
 
 export default async function RescuePage() {
   const actor = await requireActor();
-  const [snapshot, rescue, transfers, settings] = await Promise.all([
+  const [snapshot, rescue, transfers, settings, expiry] = await Promise.all([
     getSnapshot(),
     getRescue(),
     listTransfers(getPool(), actor.workspace),
     getSettings(),
+    getExpiry(),
   ]);
   const open = transfers.filter((t) => ["pending_approval", "reserved"].includes(t.status));
 
-  const atRiskUnits = rescue.reduce((s, r) => s + r.batch.unitsAtRisk, 0);
-  const atRiskValue = rescue.reduce((s, r) => s + (r.batch.valueAtRisk ?? 0), 0);
-  const rescuable = rescue.reduce((s, r) => s + r.rescuedUnits, 0);
-  const rescuableValue = rescue.reduce((s, r) => s + r.rescuedUnits * (r.batch.unitCost ?? 0), 0);
-  const expiredOnHand = snapshot.pairs.reduce((s, p) => s + p.assessment.stock.expired, 0);
   const held = snapshot.pairs.reduce((s, p) => s + p.assessment.stock.held, 0);
+  const cur = settings.currency;
+  const value = (v: number, complete: boolean) =>
+    `${fmtMoney(v, cur)}${complete ? "" : " (some values unknown)"}`;
 
   return (
     <>
@@ -42,37 +41,45 @@ export default async function RescuePage() {
         </div>
         <p className="flex items-center gap-2 text-xs text-slate-600">
           <DataStateTag state="forecast" />
-          First-expiry-first-out projection at expected demand. Simulated prices.
+          First-expiry-first-out projection at expected demand, up to {
+            expiry.planning.horizonDays
+          }{" "}
+          days ahead.
         </p>
       </header>
 
-      <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <MetricCard
-          label="Units at risk of expiry"
-          value={fmtInt(atRiskUnits)}
-          hint={`${rescue.length} batches, value ${fmtInt(atRiskValue)}`}
+          label={`Expiring unused, next ${expiry.nearTerm.horizonDays} d`}
+          value={fmtInt(expiry.nearTerm.units)}
+          hint={`Same figure as Pulse. ${expiry.nearTerm.batches} batches`}
+        />
+        <MetricCard
+          label={`Expiring unused, next ${expiry.planning.horizonDays} d`}
+          value={fmtInt(expiry.planning.units)}
+          hint={`${expiry.planning.batches} batches, value ${value(expiry.planning.value, expiry.planning.valueComplete)}`}
+        />
+        <MetricCard
+          label="Still at risk after shortage transfers"
+          value={fmtInt(expiry.afterProposals.units)}
+          hint="Units not already claimed by proposed shortage transfers; listed below"
         />
         <MetricCard
           label="Rescuable by transfer"
-          value={fmtInt(rescuable)}
-          hint={`Value ${fmtInt(rescuableValue)}, all checks passed`}
+          value={fmtInt(expiry.rescuable.units)}
+          hint={`Value ${value(expiry.rescuable.value, expiry.rescuable.valueComplete)}, all checks passed`}
         />
         <MetricCard
-          label="Expired units on hand"
-          value={fmtInt(expiredOnHand)}
-          hint="Never transferable; awaiting disposal"
-        />
-        <MetricCard
-          label="Units on hold"
-          value={fmtInt(held)}
-          hint="Quarantined, recalled, or damaged batches; never transferable"
+          label="Expired on hand"
+          value={fmtInt(expiry.expired.units)}
+          hint={`Never transferable; awaiting disposal. ${fmtInt(held)} more units are in held batches`}
         />
       </dl>
 
       <p className="mb-4 rounded-control border border-line bg-surface p-3 text-xs text-slate-600">
-        Eligibility (simulated policy {DEFAULT_POLICY.version}, to be validated before real use):
-        batch active and not on hold, at least {DEFAULT_POLICY.minShelfLifeAtReceiptDays} days of
-        shelf life left on arrival, and the recipient can use the units at least{" "}
+        Eligibility (policy {DEFAULT_POLICY.version}, configurable operational defaults): batch
+        active and not on hold, at least {DEFAULT_POLICY.minShelfLifeAtReceiptDays} days of shelf
+        life left on arrival, and the recipient can use the units at least{" "}
         {DEFAULT_POLICY.expiryBufferDays} days before expiry after its own stock is used
         first-expiry-first-out. A batch is usable through its expiry date.
       </p>
@@ -107,12 +114,14 @@ export default async function RescuePage() {
                   </h2>
                   <p className="text-sm text-slate-600">
                     Batch <span className="font-mono text-xs">{r.batch.batchNumber}</span> expires{" "}
-                    {r.batch.expiryDate} ·{" "}
+                    {fmtDate(r.batch.expiryDate)} ·{" "}
                     <strong className="tabular">
                       {fmtInt(r.batch.unitsAtRisk)} {r.batch.medicine.unit}s
                     </strong>{" "}
                     projected to expire unused
-                    {r.batch.valueAtRisk !== null ? ` (value ${fmtInt(r.batch.valueAtRisk)})` : ""}
+                    {r.batch.valueAtRisk !== null
+                      ? ` (value ${fmtMoney(r.batch.valueAtRisk, cur)})`
+                      : ""}
                   </p>
                 </div>
                 {r.proposals.length > 0 ? (

@@ -12,10 +12,18 @@ export default async function SignInPage() {
   return (
     <AuthFrame title="Sign in">
       <SignInForm />
-      <p className="mt-4 text-xs text-slate-600">
-        Access is by invitation. Signing in does not grant access to any facility until an
-        administrator has added you.
-      </p>
+      <div className="mt-5 space-y-2 border-t border-line pt-4 text-xs text-slate-600">
+        <p>
+          <span className="font-semibold text-forest-900">Access is by invitation.</span> An
+          administrator invites you by email with a role at a facility or across the network. Open
+          the invitation link, then sign in with that email address.
+        </p>
+        <p>
+          <span className="font-semibold text-forest-900">Two workspaces.</span> The operational
+          workspace holds your network&apos;s real records. The exploration workspace holds a
+          simulated network for learning and testing, kept fully separate.
+        </p>
+      </div>
     </AuthFrame>
   );
 }

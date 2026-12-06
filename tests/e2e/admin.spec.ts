@@ -29,7 +29,7 @@ test("an administrator invites a new member who signs in with that verified emai
   await expect(invitee.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
     timeout: 20_000,
   });
-  await expect(invitee.getByText("Read-only analyst")).toBeVisible();
+  await expect(invitee.getByText("Read-only analyst").filter({ visible: true })).toBeVisible();
 
   // The link cannot be used a second time.
   const again = await browser.newContext();

@@ -6,7 +6,7 @@ export interface OrderView {
   status: string;
   quantity: number;
   received: number;
-  unitCost: number;
+  unitCost: number | null;
   orderedOn: string;
   expectedOn: string;
   note: string | null;

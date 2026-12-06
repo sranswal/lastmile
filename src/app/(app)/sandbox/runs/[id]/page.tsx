@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { runScenarioAction } from "@/app/actions/sandbox";
 import { DataStateTag } from "@/components/ui/data-state-tag";
-import { fmtInt } from "@/lib/format";
+import { fmtInt, fmtMoney } from "@/lib/format";
+import { getSettings } from "@/server/analytics/load";
 import type { SandboxResult, StrategyOutcome } from "@/server/analytics/sandbox";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
@@ -22,6 +23,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   );
   if (!rows[0]) notFound();
   const { seq, result: r } = rows[0];
+  const { currency } = await getSettings();
   const base = r.strategies.find((s) => s.id === "baseline")!;
   const metrics: {
     label: string;
@@ -68,7 +70,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     },
     {
       label: "Transport cost (estimate)",
-      get: (s) => fmtInt(s.transportCost),
+      get: (s) => `${fmtMoney(s.transportCost, currency)}${s.costIncomplete ? " +" : ""}`,
       raw: (s) => s.transportCost,
       better: "lower",
     },
@@ -80,7 +82,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     },
     {
       label: "Procurement cost (estimate)",
-      get: (s) => fmtInt(s.procurementCost),
+      get: (s) => `${fmtMoney(s.procurementCost, currency)}${s.costIncomplete ? " +" : ""}`,
       raw: (s) => s.procurementCost,
       better: "lower",
     },
@@ -153,8 +155,99 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </div>
         <p className="mt-1 text-xs text-slate-600">
           Bold green values improve on no intervention. Mean over seeded demand paths.
+          {r.strategies.some((s) => s.costIncomplete)
+            ? " A + after a cost means some transfers or orders have no cost on record, so the figure is a lower bound."
+            : ""}
         </p>
       </section>
+
+      {r.allocation ? (
+        <section aria-labelledby="allocation" className="mb-6">
+          <h2 id="allocation" className="mb-1 font-display text-lg font-semibold text-forest-900">
+            Allocation strategy comparison
+          </h2>
+          <p className="mb-2 text-sm text-slate-600">
+            Redistribution only, over the same demand paths. Every strategy passes the same hard
+            checks (donor safety stock, shelf life, routes, cold chain); only the order of shortages
+            and the choice of donor differ.
+          </p>
+          <div className="overflow-x-auto rounded-panel border border-line bg-surface">
+            <table className="w-full min-w-[52rem] text-left text-sm">
+              <caption className="sr-only">
+                Allocation strategies compared on redistribution
+              </caption>
+              <thead className="border-b border-line text-xs uppercase tracking-wide text-slate-600">
+                <tr>
+                  <th scope="col" className="px-3 py-2">
+                    Measure
+                  </th>
+                  {r.allocation.map((a) => (
+                    <th key={a.id} scope="col" className="px-3 py-2 text-right">
+                      {a.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="tabular divide-y divide-line">
+                {(
+                  [
+                    [
+                      "Criticality-weighted unmet demand (days)",
+                      (a) => a.weightedUnmetDays.toFixed(1),
+                    ],
+                    ["Stockout facility-medicine days", (a) => a.stockoutDays.toFixed(1)],
+                    ["Expired units", (a) => fmtInt(a.expiredUnits)],
+                    [
+                      "Residual procurement (days of demand)",
+                      (a) => a.residualProcurementDays.toFixed(1),
+                    ],
+                    ["Residual procurement (units)", (a) => fmtInt(a.residualProcurementUnits)],
+                    ["Transfers (units)", (a) => `${a.transferCount} (${fmtInt(a.transferUnits)})`],
+                    [
+                      "Transport cost",
+                      (a) =>
+                        `${fmtMoney(a.transportCost, currency)}${a.costIncomplete ? " +" : ""}`,
+                    ],
+                    ["Donors made worse off", (a) => String(a.donorsHarmed)],
+                    [
+                      "Average share of each shortage removed",
+                      (a) =>
+                        a.meanServedShare === null
+                          ? "n/a"
+                          : `${(a.meanServedShare * 100).toFixed(1)}%`,
+                    ],
+                    [
+                      "Lowest share removed for any shortage",
+                      (a) =>
+                        a.worstServedShare === null
+                          ? "n/a"
+                          : `${(a.worstServedShare * 100).toFixed(1)}%`,
+                    ],
+                  ] as [string, (a: NonNullable<SandboxResult["allocation"]>[number]) => string][]
+                ).map(([label, get]) => (
+                  <tr key={label}>
+                    <th scope="row" className="px-3 py-2 font-normal">
+                      {label}
+                    </th>
+                    {r.allocation!.map((a) => (
+                      <td key={a.id} className="px-3 py-2 text-right">
+                        {get(a)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {r.allocationNotes?.length ? (
+            <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-slate-700">
+              {r.allocationNotes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
 
       {r.remainingRisks.length > 0 ? (
         <section

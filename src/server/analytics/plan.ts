@@ -1,6 +1,7 @@
 import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
 import {
   planRedistribution,
+  type AllocationStrategy,
   type Party,
   type RedistributionPlan,
 } from "../../domain/redistribution";
@@ -19,8 +20,10 @@ export function partiesFromSnapshot(snapshot: NetworkSnapshot): Party[] {
 export function planFromSnapshot(
   snapshot: NetworkSnapshot,
   policy: Policy = DEFAULT_POLICY,
+  allocation: AllocationStrategy = "lastmile",
 ): RedistributionPlan {
   return planRedistribution({
+    allocation,
     asOf: snapshot.asOf,
     now: snapshot.generatedAt,
     policy,

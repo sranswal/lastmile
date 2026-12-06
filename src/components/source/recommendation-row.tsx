@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requestOrderAction } from "@/app/actions/orders";
 import { ActionForm } from "@/components/lifeline/action-form";
-import { fmtDec, fmtInt } from "@/lib/format";
+import { fmtDec, fmtInt, fmtMoney } from "@/lib/format";
 import type { ProcurementItem } from "@/server/analytics/procurement";
 import { UrgencyBadge } from "./urgency-badge";
 
@@ -9,9 +9,11 @@ import { UrgencyBadge } from "./urgency-badge";
 export function RecommendationCard({
   item,
   canRequest,
+  currency,
 }: {
   item: ProcurementItem;
   canRequest: boolean;
+  currency: string | null;
 }) {
   const { pair, recommendation: r } = item;
   const unit = pair.medicine.unit;
@@ -58,16 +60,9 @@ export function RecommendationCard({
         />
         <Fact
           label="Estimated cost"
-          value={r.estimatedCost === null ? "n/a" : fmtInt(r.estimatedCost)}
-          hint="Simulated unit price"
+          value={fmtMoney(r.estimatedCost, currency)}
+          hint={r.estimatedCost === null ? "No price on record" : "Supplier unit price on record"}
         />
-        <Fact
-          label="Inventory position"
-          value={fmtInt(r.inventoryPosition)}
-          hint="Usable plus confirmed incoming"
-        />
-        <Fact label="Reorder point" value={fmtInt(r.reorderPoint)} />
-        <Fact label="Order-up-to target" value={fmtInt(r.targetPosition)} />
         <Fact
           label="Latest safe order"
           value={
@@ -84,6 +79,24 @@ export function RecommendationCard({
           <li key={x}>{x}</li>
         ))}
       </ul>
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer text-forest-800 underline">
+          How the quantity was set
+        </summary>
+        <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 md:grid-cols-3">
+          <Fact
+            label="Inventory position"
+            value={`${fmtInt(r.inventoryPosition)} ${unit}s`}
+            hint="Usable plus confirmed incoming, minus expected expiry"
+          />
+          <Fact label="Reorder point" value={`${fmtInt(r.reorderPoint)} ${unit}s`} />
+          <Fact
+            label="Order-up-to target"
+            value={`${fmtInt(r.targetPosition)} ${unit}s`}
+            hint="Lead time plus order cycle demand, plus safety stock"
+          />
+        </dl>
+      </details>
       {canRequest && r.supplier ? (
         <ActionForm
           action={requestOrderAction}

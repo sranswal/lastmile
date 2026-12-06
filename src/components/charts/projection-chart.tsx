@@ -41,7 +41,7 @@ export function ProjectionChart({
         aria-labelledby="proj-title proj-desc"
         className="w-full"
       >
-        <title id="proj-title">Projected usable inventory over the next {points.length} days</title>
+        <title id="proj-title">{`Projected usable inventory over the next ${points.length} days`}</title>
         <desc id="proj-desc">
           Forecast units of stock at the end of each day, expected and pessimistic, with the safety
           stock level.
@@ -54,11 +54,23 @@ export function ProjectionChart({
             </text>
           </g>
         ))}
-        {[0, 7, 14, 21, points.length - 1].map((d) => (
-          <text key={d} x={x(d)} y={H - 8} textAnchor="middle" fontSize="11" fill="#475569">
-            {d === 0 ? "Today" : `+${d} d`}
-          </text>
-        ))}
+        {[0, 7, 14, 21, points.length - 1]
+          .filter(
+            (d, i, all) => d <= points.length - 1 && (i === all.length - 1 || all.at(-1)! - d >= 4),
+          )
+          .map((d, i, all) => (
+            <text
+              key={d}
+              x={x(d)}
+              y={H - 8}
+              // The first and last labels align to the plot edges so they are never clipped.
+              textAnchor={i === 0 ? "start" : i === all.length - 1 ? "end" : "middle"}
+              fontSize="11"
+              fill="#475569"
+            >
+              {d === 0 ? "Today" : `+${d} d`}
+            </text>
+          ))}
         {safetyStock !== null ? (
           <g>
             <line

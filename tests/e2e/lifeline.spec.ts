@@ -13,7 +13,7 @@ test.describe("Lifeline redistribution", () => {
   test("recommends a feasible, validated transfer for the Riverbend oxytocin shortage", async ({
     page,
   }) => {
-    await page.goto("/lifeline");
+    await page.goto("/lifeline?q=Riverbend");
     await expect(page.getByRole("heading", { name: "Lifeline", level: 1 })).toBeVisible();
     const p = plan(page, /Oxytocin injection/, /Riverbend/);
     await expect(p).toBeVisible();
@@ -25,7 +25,7 @@ test.describe("Lifeline redistribution", () => {
   });
 
   test("explains constraint checks and rejected donors", async ({ page }) => {
-    await page.goto("/lifeline");
+    await page.goto("/lifeline?q=Lakeside");
     const p = plan(page, /Oxytocin injection/, /Lakeside/);
     await p
       .getByText(/Constraint checks/)
@@ -39,7 +39,7 @@ test.describe("Lifeline redistribution", () => {
   });
 
   test("states that a late insulin transfer cannot prevent the stockout", async ({ page }) => {
-    await page.goto("/lifeline");
+    await page.goto("/lifeline?q=Lakeside");
     const p = plan(page, /Insulin human/, /Lakeside/);
     await expect(p.getByText("Reduces shortfall, arrives late").first()).toBeVisible();
     await expect(p.getByText("Normal window missed").first()).toBeVisible();
@@ -47,14 +47,14 @@ test.describe("Lifeline redistribution", () => {
   });
 
   test("shows that a different amoxicillin formulation is not a match", async ({ page }) => {
-    await page.goto("/lifeline");
+    await page.goto("/lifeline?q=Hillcrest");
     const p = plan(page, /Amoxicillin capsule/, /Hillcrest/);
     await p.getByText(/Donors considered/).click();
     await expect(p.getByText("Incompatible formulation").first()).toBeVisible();
   });
 
   test("routes around a closed road", async ({ page }) => {
-    await page.goto("/lifeline");
+    await page.goto("/lifeline?q=Cedar");
     const p = plan(page, /Oral rehydration salts/, /Cedar Flats/);
     await p.getByText(/Donors considered/).click();
     await expect(p.getByText("Route closed").first()).toBeVisible();
@@ -65,8 +65,32 @@ test.describe("Lifeline redistribution", () => {
     await page.goto("/foresight/SIM-CHC1/OXY");
     await expect(page.getByRole("heading", { name: "Recommended action" })).toBeVisible();
     await page.goto("/");
-    await expect(page.getByText("Transfers proposed")).toBeVisible();
-    await expect(page.getByText("Urgent procurement")).toBeVisible();
+    await expect(page.getByText("Preventable by transfer")).toBeVisible();
+    await expect(page.getByText("Need procurement or emergency supply")).toBeVisible();
+  });
+  test("shows a consolidated, step-by-step plan for the Riverbend oxytocin shortage", async ({
+    page,
+  }) => {
+    await page.goto("/lifeline?q=Riverbend");
+    const p = plan(page, /Oxytocin injection/, /Riverbend/);
+    const summary = p.getByRole("region", { name: "Intervention plan" });
+    await expect(summary).toBeVisible();
+    await expect(summary.getByText(/Conditional on approval|reduce/i).first()).toBeVisible();
+    await expect(
+      summary.getByRole("table", { name: "Proposed steps in planning order" }),
+    ).toBeVisible();
+    await expect(p.getByText(/^Step 1:/).first()).toBeVisible();
+  });
+  test("filters recommendations by search and criticality", async ({ page }) => {
+    await page.goto("/lifeline?q=Riverbend&tier=1");
+    const regions = page.getByRole("region", { name: /for Riverbend/ });
+    await expect(regions.first()).toBeVisible();
+    for (const name of await regions.evaluateAll((els) =>
+      els.map((e) => e.getAttribute("aria-labelledby")),
+    ))
+      expect(name).toContain("SIM-CHC1");
+    await page.goto("/lifeline?q=no-such-medicine");
+    await expect(page.getByText("No shortages match these filters.")).toBeVisible();
   });
 
   test("has no detectable accessibility violations", async ({ page }) => {

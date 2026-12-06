@@ -118,6 +118,7 @@ export async function askLastmile(
     return deterministicAnswer(
       q,
       ctx,
+      opts.history ?? [],
       opts.unavailableReason ?? "Gemini is not configured for this deployment.",
     );
 
@@ -144,12 +145,18 @@ export async function askLastmile(
       if (calls.length === 0) {
         const text = typeof reply.text === "string" ? reply.text.trim() : "";
         if (!text)
-          return deterministicAnswer(q, ctx, "Gemini returned an empty or unreadable response.");
+          return deterministicAnswer(
+            q,
+            ctx,
+            opts.history ?? [],
+            "Gemini returned an empty or unreadable response.",
+          );
         if (toolsUsed.length === 0 && /\d/.test(text) && mentionsQuantities(text)) {
           // Figures stated without consulting any tool cannot be trusted.
           return deterministicAnswer(
             q,
             ctx,
+            opts.history ?? [],
             "Gemini answered without consulting application data.",
           );
         }
@@ -193,12 +200,17 @@ export async function askLastmile(
       });
       contents.push({ role: "user", parts: responses });
     }
-    return deterministicAnswer(q, ctx, "Gemini did not finish within the tool-call limit.");
+    return deterministicAnswer(
+      q,
+      ctx,
+      opts.history ?? [],
+      "Gemini did not finish within the tool-call limit.",
+    );
   } catch (e) {
     const reason = controller.signal.aborted
       ? "Gemini did not respond within LASTMILE's time limit."
       : `${classifyGeminiError(e)}.`;
-    return deterministicAnswer(q, ctx, reason);
+    return deterministicAnswer(q, ctx, opts.history ?? [], reason);
   } finally {
     clearTimeout(timer);
   }
@@ -233,9 +245,18 @@ async function callWithRetry(
 export function deterministicAnswer(
   question: string,
   ctx: ToolContext,
+  history: Turn[],
   reason: string,
 ): AssistantAnswer {
   const q = question.toLowerCase();
+  // A follow-up such as "why were others rejected?" refers to the facility and medicine asked
+  // about earlier, so earlier user turns are used to resolve them when the question names neither.
+  const earlier = history
+    .filter((t) => t.role === "user")
+    .slice(-3)
+    .flatMap((t) => t.parts.map((p) => ("text" in p && typeof p.text === "string" ? p.text : "")))
+    .join(" ")
+    .toLowerCase();
   const toolsUsed: string[] = [];
   const links = new Map<string, { label: string; href: string }>();
   const consult = (name: string, args: unknown = {}) => {
@@ -244,12 +265,19 @@ export function deterministicAnswer(
     for (const l of r.links) if (!links.has(l.href)) links.set(l.href, l);
     return r.data as Record<string, unknown>;
   };
-  const facility = ctx.snapshot.facilities.find(
-    (f) => q.includes(f.code.toLowerCase()) || q.includes(f.name.toLowerCase().split(" ")[0]!),
-  );
-  const medicine = ctx.snapshot.medicines.find(
-    (m) => q.includes(m.substance.toLowerCase()) || q.includes(m.name.toLowerCase().split(" ")[0]!),
-  );
+  const findFacility = (text: string) =>
+    ctx.snapshot.facilities.find(
+      (f) =>
+        text.includes(f.code.toLowerCase()) || text.includes(f.name.toLowerCase().split(" ")[0]!),
+    );
+  const findMedicine = (text: string) =>
+    ctx.snapshot.medicines.find(
+      (m) =>
+        text.includes(m.substance.toLowerCase()) ||
+        text.includes(m.name.toLowerCase().split(" ")[0]!),
+    );
+  const facility = findFacility(q) ?? (findMedicine(q) ? undefined : findFacility(earlier));
+  const medicine = findMedicine(q) ?? (findFacility(q) ? undefined : findMedicine(earlier));
   const lines: string[] = [];
 
   if (facility && medicine) {
@@ -276,6 +304,42 @@ export function deterministicAnswer(
           `Proposed transfers (not yet approved): ${proposals.map((p) => `${p.quantity} from ${p.donor} (${p.outcome.replace(/_/g, " ")})`).join("; ")}.`,
         );
       if (r.limitation) lines.push(String(r.limitation));
+      const decisions =
+        (r.donorDecisions as
+          | {
+              donor: string;
+              status: string;
+              reasonLabel: string;
+              nature: string | null;
+              howItCouldChange: string | null;
+              detail: string;
+              feasibleUnits: number | null;
+            }[]
+          | undefined) ?? [];
+      const rejected = decisions.filter((d) => d.status === "rejected");
+      const alternatives = decisions.filter((d) => d.status === "alternative");
+      // Rejections are listed whenever the question asks about other donors, and briefly otherwise.
+      if (/reject|why not|other|alternativ|donor|instead|could(n.t| not)/.test(q)) {
+        if (rejected.length)
+          lines.push(
+            `Donors not used: ${rejected
+              .map(
+                (d) =>
+                  `${d.donor}: ${d.reasonLabel.toLowerCase()} (${d.detail.replace(/\.$/, "")}; ${d.nature === "temporary" ? "temporary" : d.nature === "structural" ? "structural" : "depends on current stock and demand"}${d.howItCouldChange ? `; ${d.howItCouldChange.replace(/\.$/, "").toLowerCase()}` : ""})`,
+              )
+              .join(". ")}.`,
+          );
+        if (alternatives.length)
+          lines.push(
+            `Feasible alternatives ranked lower: ${alternatives.map((d) => `${d.donor}${d.feasibleUnits ? ` (up to ${d.feasibleUnits} units)` : ""}`).join(", ")}.`,
+          );
+        if (!rejected.length && !alternatives.length)
+          lines.push("Every other facility holding this medicine was selected as a donor.");
+      } else if (rejected.length) {
+        lines.push(
+          `${rejected.length} other donor(s) were rejected; ask "why were other donors rejected" for the reasons.`,
+        );
+      }
       const p = consult("get_procurement_recommendation", {
         facility: facility.code,
         medicine: medicine.code,

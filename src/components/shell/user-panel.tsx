@@ -14,7 +14,8 @@ const WORKSPACE_LABEL: Record<string, string> = {
   exploration: "Exploration (simulated)",
 };
 
-export function UserPanel({ user }: { user: ShellUser }) {
+export function UserPanel({ user, idSuffix = "" }: { user: ShellUser; idSuffix?: string }) {
+  const selectId = `workspace${idSuffix}`;
   return (
     <div className="border-t border-forest-800 px-4 py-3 text-xs text-forest-100">
       <p className="truncate font-semibold text-white" title={user.email}>
@@ -23,11 +24,11 @@ export function UserPanel({ user }: { user: ShellUser }) {
       <p className="mt-0.5">{user.roles.map((r) => ROLE_LABEL[r] ?? r).join(", ")}</p>
       {user.workspaces.length > 1 ? (
         <form action={switchWorkspace} className="mt-2 flex items-center gap-2">
-          <label className="sr-only" htmlFor="workspace">
+          <label className="sr-only" htmlFor={selectId}>
             Workspace
           </label>
           <select
-            id="workspace"
+            id={selectId}
             name="workspace"
             defaultValue={user.workspace}
             className="min-w-0 flex-1 rounded-control bg-forest-800 px-2 py-1 text-white"

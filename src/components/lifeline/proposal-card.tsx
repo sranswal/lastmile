@@ -17,7 +17,10 @@ export function ProposalCard({
   horizonDays,
   action,
   currency,
+  step,
 }: {
+  /** Position in a multi-step plan; outcomes are then cumulative over steps 1..index. */
+  step?: { index: number; role: string | null };
   proposal: TransferProposal;
   horizonDays: number;
   currency: string | null;
@@ -34,15 +37,20 @@ export function ProposalCard({
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="font-display text-base font-semibold text-forest-900">
+            {step ? `Step ${step.index}: ` : ""}
             {fmtInt(p.quantity)} {unit}s from {p.donor.name}
           </h4>
+          {step?.role ? <p className="text-sm text-forest-800">{step.role}</p> : null}
           <p className="text-xs text-slate-600">
             Proposed, not yet approved. Nothing is reserved and none of this is counted as incoming
             supply.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge severity={o.tone}>{o.label}</StatusBadge>
+          <StatusBadge severity={o.tone}>
+            {step && step.index > 1 ? `With steps 1-${step.index}: ` : ""}
+            {o.label}
+          </StatusBadge>
           <DeadlineBadge state={p.timing.deadline.state} />
         </div>
       </header>

@@ -48,6 +48,7 @@ const ScenarioInput = z.object({
   horizonDays: z.number().int().min(7).max(SCENARIO_LIMITS.maxHorizonDays),
   paths: z.number().int().min(1).max(SCENARIO_LIMITS.maxPaths),
   seed: z.number().int().min(0).max(2_147_483_647),
+  compareAllocation: z.boolean().default(false),
 });
 
 /** Runs a scenario on a copy of current records and saves the result. Operational records are only read. */
@@ -62,10 +63,74 @@ export async function runScenarioAction(form: FormData): Promise<void> {
       horizonDays: Number(form.get("horizonDays") ?? base.horizonDays ?? 28),
       paths: Number(form.get("paths") ?? base.paths ?? 50),
       seed: Number(form.get("seed") ?? base.seed ?? 1),
+      compareAllocation: form.get("compareAllocation") === "on" || base.compareAllocation === true,
     }) as Scenario;
   } catch {
     redirect("/sandbox?error=invalid");
   }
+  await execute(actor, scenario);
+}
+
+const EVENT_TYPES = [
+  "demand_surge",
+  "supplier_delay",
+  "supplier_failure",
+  "route_closure",
+  "inventory_loss",
+  "expiry_emergency",
+  "transfer_capacity",
+] as const;
+
+/**
+ * Builds a scenario from up to three event rows of the custom form. Each row has a type, a
+ * facility, a medicine, and one number whose meaning depends on the type. Rows set to "none" are
+ * ignored. The result is validated by the same schema as presets.
+ */
+export async function runCustomScenarioAction(form: FormData): Promise<void> {
+  const actor = await requireActor();
+  let scenario: Scenario;
+  try {
+    const events = [0, 1, 2].flatMap((i): Record<string, unknown>[] => {
+      const type = String(form.get(`type${i}`) ?? "none");
+      if (!(EVENT_TYPES as readonly string[]).includes(type)) return [];
+      const facility = String(form.get(`facility${i}`) || "*");
+      const medicine = String(form.get(`medicine${i}`) || "*");
+      const value = Number(form.get(`value${i}`));
+      switch (type) {
+        case "demand_surge":
+          return [{ type, facility, medicine, multiplier: value }];
+        case "supplier_delay":
+          return [{ type, medicine, delayDays: Math.round(value) }];
+        case "supplier_failure":
+          return [{ type, medicine }];
+        case "route_closure":
+          return [{ type, facility }];
+        case "inventory_loss":
+          return [{ type, facility, medicine, fraction: value / 100 }];
+        case "expiry_emergency":
+          return [{ type, facility, medicine, days: Math.round(value) }];
+        default:
+          return [{ type, maxTransfers: Math.round(value) }];
+      }
+    });
+    scenario = ScenarioInput.parse({
+      name: String(form.get("name") ?? "").trim() || "Custom scenario",
+      events,
+      horizonDays: Number(form.get("horizonDays") ?? 28),
+      paths: Number(form.get("paths") ?? 50),
+      seed: Number(form.get("seed") ?? 1),
+      compareAllocation: form.get("compareAllocation") === "on",
+    }) as Scenario;
+  } catch {
+    redirect("/sandbox?error=invalid#custom");
+  }
+  await execute(actor, scenario);
+}
+
+async function execute(
+  actor: Awaited<ReturnType<typeof requireActor>>,
+  scenario: Scenario,
+): Promise<never> {
   const pool = getPool();
   const snapshot = await loadNetworkSnapshot(pool, { workspace: actor.workspace });
   const result = runSandbox(snapshot.records, scenario, DEFAULT_POLICY);

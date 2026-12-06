@@ -50,7 +50,7 @@ export default async function FacilityPage({ params }: { params: Promise<{ code:
             {freshness?.state === "stale" ? " (stale)" : ""}
           </p>
         </div>
-        <DataStateTag state="simulated" />
+        {snapshot.workspace === "exploration" ? <DataStateTag state="simulated" /> : null}
       </header>
 
       {score.criticalAlerts.length > 0 ? (
@@ -94,7 +94,7 @@ export default async function FacilityPage({ params }: { params: Promise<{ code:
             : ""}
           .
           {score.numericBand && score.displayedBand !== score.numericBand
-            ? ` The number alone would be ${BAND_LABEL[score.numericBand]}; the band is capped by critical alerts.`
+            ? ` The composite score ${score.score} alone would be ${BAND_LABEL[score.numericBand]}. The operational band is capped at ${BAND_LABEL[score.displayedBand!]} because ${score.criticalAlerts.length === 1 ? "a life-saving medicine needs" : `${score.criticalAlerts.length} life-saving medicines need`} immediate action (listed above). The number is not changed.`
             : ""}
         </p>
         <div className="mt-3 overflow-x-auto">
@@ -137,9 +137,9 @@ export default async function FacilityPage({ params }: { params: Promise<{ code:
           </table>
         </div>
         <p className="mt-2 text-xs text-slate-600">
-          Score {SCORE_POLICY.version}: a simulated operational indicator, not a clinical or
-          official standard. Missing evidence is excluded and disclosed, never scored as good. Score
-          history is not stored, so changes over time are not shown.
+          Score {SCORE_POLICY.version}: an operational indicator, not a clinical or official
+          standard. Missing evidence is excluded and disclosed, never scored as good. Score history
+          is not stored, so changes over time are not shown.
         </p>
       </section>
 

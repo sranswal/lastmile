@@ -7,6 +7,7 @@ import { summarizeNetwork } from "@/server/analytics/summary";
 import { can } from "@/server/auth/permissions";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
+import { IMPORT_CONTRACTS, IMPORT_KINDS, type ImportKind } from "@/server/imports/contracts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Data" };
@@ -20,8 +21,12 @@ export default async function DataPage({
   const actor = await requireActor();
   const snapshot = await getSnapshot();
   const summary = summarizeNetwork(snapshot);
-  const canImport = actor.grants.some((g) =>
-    can(actor, "inventory.adjust", { facilityId: g.facilityId ?? snapshot.facilities[0]?.id }),
+  const canImport = actor.grants.some(
+    (g) => g.facilityId === null || can(actor, "inventory.adjust", { facilityId: g.facilityId }),
+  );
+  const canManage = can(actor, "network.manage");
+  const importable: ImportKind[] = IMPORT_KINDS.filter((k) =>
+    ["opening_stock", "consumption", "stock_count"].includes(k) ? canImport : canManage,
   );
   const imports = await getPool().query<{
     id: string;
@@ -149,7 +154,7 @@ export default async function DataPage({
             {error}
           </p>
         ) : null}
-        {canImport ? (
+        {importable.length > 0 ? (
           <form action={uploadImportAction} className="flex flex-wrap items-end gap-3 text-sm">
             <label className="flex flex-col gap-1">
               <span className="text-xs font-semibold text-slate-600">Type</span>
@@ -157,12 +162,11 @@ export default async function DataPage({
                 name="kind"
                 className="rounded-control border border-line bg-white px-2 py-1.5"
               >
-                <option value="stock_count">
-                  Stock count (facility_code, medicine_code, batch_number, counted_on_hand)
-                </option>
-                <option value="consumption">
-                  Consumption history (facility_code, medicine_code, date, quantity, status)
-                </option>
+                {importable.map((k) => (
+                  <option key={k} value={k}>
+                    {IMPORT_CONTRACTS[k].label}
+                  </option>
+                ))}
               </select>
             </label>
             <label className="flex flex-col gap-1">
@@ -181,6 +185,68 @@ export default async function DataPage({
             Importing needs an inventory operator or administrator role.
           </p>
         )}
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-semibold text-forest-800 underline">
+            File formats and templates
+          </summary>
+          <p className="mt-2 text-xs text-slate-600">
+            For a new network, import in this order: facilities, medicines, suppliers, supplier
+            items, routes, opening stock, then consumption history. Templates contain the header row
+            only.
+          </p>
+          <div className="mt-2 space-y-3">
+            {IMPORT_KINDS.map((k) => {
+              const c = IMPORT_CONTRACTS[k];
+              return (
+                <section
+                  key={k}
+                  aria-labelledby={`fmt-${k}`}
+                  className="rounded-control border border-line p-3"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 id={`fmt-${k}`} className="font-semibold text-forest-900">
+                      {c.label}
+                    </h3>
+                    <a className="text-forest-800 underline" href={`/api/import-template/${k}.csv`}>
+                      Download template
+                    </a>
+                  </div>
+                  <p className="text-xs text-slate-600">{c.effect}</p>
+                  <div className="mt-2 overflow-x-auto">
+                    <table className="w-full min-w-[32rem] text-left text-xs">
+                      <caption className="sr-only">Columns for {c.label}</caption>
+                      <thead className="text-slate-600">
+                        <tr>
+                          <th scope="col" className="py-1 pr-2">
+                            Column
+                          </th>
+                          <th scope="col" className="py-1 pr-2">
+                            Meaning
+                          </th>
+                          <th scope="col" className="py-1">
+                            Example
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {c.columns.map((col) => (
+                          <tr key={col.name}>
+                            <td className="py-1 pr-2 font-mono">
+                              {col.name}
+                              {col.required ? "" : " (optional)"}
+                            </td>
+                            <td className="py-1 pr-2">{col.description}</td>
+                            <td className="py-1 font-mono">{col.example || "blank"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </details>{" "}
         <p className="mt-2 text-xs text-slate-600">
           Files are checked and previewed first. Nothing changes until you apply a preview with no
           errors. The same file cannot be applied twice.

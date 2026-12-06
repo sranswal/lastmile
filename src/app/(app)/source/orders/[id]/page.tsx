@@ -11,7 +11,8 @@ import { OrderStatusBadge, UrgencyBadge } from "@/components/source/urgency-badg
 import { PrintButton } from "@/components/ui/print-button";
 import type { ProcurementRecommendation } from "@/domain/procurement";
 import { addDays, todayUtc } from "@/lib/dates";
-import { fmtInt } from "@/lib/format";
+import { fmtDate, fmtInt, fmtMoney } from "@/lib/format";
+import { getSettings } from "@/server/analytics/load";
 import { can } from "@/server/auth/permissions";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
@@ -25,6 +26,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const actor = await requireActor();
   const o = await getOrder(getPool(), actor.workspace, Number(id));
   if (!o) notFound();
+  const { currency } = await getSettings();
   const rec = o.recommendation as ProcurementRecommendation | null;
   const scope = { facilityId: o.facility.id };
   const manage = can(actor, "procurement.manage", scope);
@@ -75,10 +77,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             </h2>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-3">
               <Fact label="Supplier" value={o.supplier.name} />
-              <Fact label="Unit cost (simulated)" value={o.unitCost.toFixed(2)} />
-              <Fact label="Estimated total" value={fmtInt(o.unitCost * o.quantity)} />
-              <Fact label="Ordered" value={o.orderedOn} />
-              <Fact label="Expected" value={o.expectedOn} />
+              <Fact label="Unit cost" value={fmtMoney(o.unitCost, currency, "unit")} />
+              <Fact
+                label="Estimated total"
+                value={fmtMoney(o.unitCost === null ? null : o.unitCost * o.quantity, currency)}
+              />
+              <Fact label="Ordered" value={fmtDate(o.orderedOn)} />
+              <Fact label="Expected" value={fmtDate(o.expectedOn)} />
               <Fact label="Received" value={`${fmtInt(o.received)} of ${fmtInt(o.quantity)}`} />
               <Fact label="Requested by" value={o.requestedBy ?? "Recorded outside LASTMILE"} />
               <Fact label="Confirmed by" value={o.confirmedBy ?? "Not yet"} />

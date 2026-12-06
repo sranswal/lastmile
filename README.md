@@ -22,8 +22,9 @@ Facilities run out of essential medicines while the same medicines sit unused, o
 | **Lifeline**     | Constraint-checked redistribution recommendations and the full transfer workflow: submit, approve and reserve, dispatch, receive (including partial receipt and loss), and reconcile.    |
 | **Source**       | Procurement recommendations for needs that redistribution does not cover, and a two-person purchase order workflow.                                                                      |
 | **Ask Lastmile** | Questions answered by Google Gemini through read-only analytical tools, or by a labelled deterministic summary when Gemini is not configured.                                            |
-| **Sandbox**      | Zero Stockout Mission: crisis scenarios played through the same engines, comparing no intervention, redistribution, procurement, and both.                                               |
-| **Data**         | Data-quality indicators, CSV export, and validated CSV import of stock counts and consumption history.                                                                                   |
+| **Sandbox**      | Zero Stockout Mission: preset or custom crisis scenarios played through the same engines, comparing no intervention, redistribution, procurement, and both, with an optional comparison of allocation strategies. |
+| **Admin**        | Guided network setup and data readiness, and permanent maintenance of facilities, the medicine catalogue, suppliers and supplier items, routes, workspace currency, and inventory records (opening balances, deliveries, dispensing, counts, write-offs, batch holds, and batch history). |
+| **Data**         | Data-quality indicators, CSV export, and validated CSV import of facilities, medicines, suppliers, supplier items, routes, opening stock, consumption history, and stock counts.          |
 | **Members**      | Invitation-based access with facility-scoped roles.                                                                                                                                      |
 
 Every page under Facilities shows the **Medicine Security Score** for that facility.
@@ -35,6 +36,7 @@ All figures come from deterministic services over the database. Gemini only expl
 - **Demand.** An exponentially weighted mean of observed daily consumption over the last 90 days. Days when stock ran out are treated as a lower bound on demand, not as zero, and days with no record are excluded. When recent demand is clearly above earlier demand, the recent 7-day mean is used so the forecast does not lag a surge. Fewer than 7 observed days gives no forecast at all.
 - **Stock and supply.** Usable stock is active, unexpired, unreserved stock that is not on hold. Confirmed purchase orders and approved transfers count as incoming supply. Delayed, overdue, requested, and proposed supply does not. Stale inventory reports are rolled forward by expected demand, with no receipts assumed.
 - **Projection.** A day-by-day first-expiry-first-out projection over 28 days gives the expected stockout, units lost to expiry, and unmet demand. A pessimistic projection uses a normal approximation of high demand (about the 10th percentile of stockout time). This is not a calibrated probability.
+- **Expiry.** One shared definition is used everywhere: units already expired, units projected to expire unused within the 28-day forecast horizon, the same projection over the 120-day rescue look-ahead, what is still at risk after proposed shortage transfers, and what can be rescued by a transfer that passes every check. Each figure is shown with its horizon.
 - **Deadlines.** `latest start = pessimistic stockout - (approval + preparation + transit or supplier lead time + buffer)`. Each component is counted once. A deadline is shown as sufficient, action soon, immediate, missed, or unavailable.
 - **Redistribution.** A priority-ordered greedy heuristic, not a proven optimizer, and labelled as such. Priority is `criticality x urgency x (1 + access)`. Every proposal passes one constraint checker. The checker covers:
   - same medicine, strength, and form
@@ -46,6 +48,10 @@ All figures come from deterministic services over the database. Gemini only expl
   - the recipient using the stock before expiry
 
   A transfer that arrives after the stockout is reported as reducing the shortfall, never as preventing it. Approval re-runs the checks against current records.
+
+  For each shortage, an intervention plan shows the risk now, the confirmed supply already counted, each proposed transfer in planning order with the projection after it, the combined outcome if every transfer is approved, the order still needed, the approvals required, and separate redistribution and supplier-order deadlines. Each transfer is sized after the earlier ones from stock they have not claimed, so no unit is counted twice. A plan is described as preventing a stockout only when the combined pessimistic projection shows none, and always as conditional on approval.
+
+- **Rejected donors.** Every donor that was not used is listed with its reason, the evidence, and whether the reason is temporary (stale report, closed route, missing history), depends on current stock and demand, or is structural (no route, no cold chain, a different formulation).
 
 - **Procurement.** Orders are sized up to lead-time demand, plus a 30-day cycle, plus safety stock. Confirmed supply and units already requested are subtracted. Proposed transfers are shown separately: each recommendation gives the quantity to order if the transfers are approved and if they are not. A recommendation is flagged as an emergency when normal supply arrives after the stockout.
 - **Security score.** Six weighted dimensions:
@@ -59,9 +65,11 @@ All figures come from deterministic services over the database. Gemini only expl
   | Alternative supply        | 10     |
   | Data quality              | 10     |
 
-  Missing evidence is excluded and reported as assessment coverage. Coverage below 70% makes the score provisional, and below 50% no score is shown. A life-saving medicine needing immediate action raises a separate alert and caps the displayed band.
+  Missing evidence is excluded and reported as assessment coverage. Coverage below 70% makes the score provisional, and below 50% no score is shown. A life-saving medicine needing immediate action raises a separate alert and caps the displayed band; the composite number is never changed, and wherever a capped score appears the uncapped band and the affected medicines are stated next to it.
 
-- **Sandbox.** Scenarios change an in-memory copy of the records. Each strategy is played forward over seeded demand paths, and identical records, scenario, and seed give identical results. Runs are saved with a fingerprint of their starting data. Sandbox never changes operational records.
+- **Benchmarks.** The forecast method benchmark compares the LASTMILE estimate with a 90-day historical mean and 28-day and 7-day moving averages (and Croston's method for intermittent series) on the same rolling origins, with no future data and with stockout or missing windows skipped for every method. It reports MAE, WAPE, and bias, pooled and per series. A calibration check reports how often actual demand exceeded the pessimistic 90th-percentile bound, for the normal approximation in use and for a seeded Monte Carlo bootstrap. In Sandbox, allocation strategies (LASTMILE, first come first served, nearest feasible donor, largest eligible surplus) can be compared on redistribution alone under identical checks and demand paths, with unmet demand normalized to days of each pair's demand and weighted by criticality. Results state where another method or strategy does as well or better.
+
+- **Sandbox.** Scenarios (presets for the simulated network, or up to three custom events for any workspace) change an in-memory copy of the records. Each strategy is played forward over seeded demand paths, and identical records, scenario, and seed give identical results. Runs are saved with a fingerprint of their starting data. Sandbox never changes operational records.
 
 All thresholds are simulated operational defaults (policy `sim-policy-v1`, score `sim-score-v1`) in `src/domain/policy.ts` and `src/domain/score.ts`. They are not clinical or regulatory standards and need validation before real-world use.
 
@@ -182,6 +190,29 @@ Exploration accounts exist only in the emulator, use the password `lastmile-demo
 
    This works only while the workspace has no network administrator. Further people are invited from **Members**.
 
+## Setting up an operational network
+
+The operational workspace starts empty, and nothing simulated is ever loaded into it. A network administrator sets it up entirely in the application; **Admin** shows a checklist whose progress is counted from the records themselves:
+
+1. **Facilities**: register each facility with a code, name, type, time zone, and optional schematic map position.
+2. **Medicine catalogue**: one entry per substance, strength, and form, with the base unit every quantity is counted in, a criticality tier, and a storage requirement (ambient or cold chain).
+3. **Suppliers and supplier items**: which supplier provides which medicine, with lead time and, if known, price.
+4. **Routes**: travel time, cost if known, cold-chain capability, and availability between facilities.
+5. **Opening inventory**: each batch held at go-live, with batch number, expiry date, quantity, value if known, and status. Opening balances are the first entries in the inventory ledger; a batch already on record is never overwritten.
+6. **Consumption history**: past daily dispensed quantities (no patient information). At least 7 observed days per medicine are needed to forecast, and 14 or more for adequate evidence.
+
+Each step can be done with forms or with CSV files on the **Data** page. Header-only templates and a column reference are generated from the import contracts. Every file is previewed first, with row-level errors for unknown references, invalid values, duplicates within the file, and conflicts with existing records. A file with any error is not applied, a file is applied in one transaction, and the same file cannot be applied twice. Rows identical to existing records are skipped; rows that differ are reported as conflicts and never overwrite master data.
+
+After go-live:
+
+- **Inventory** under Admin records deliveries that did not come through a LASTMILE order or transfer, daily dispensing (stock is reduced earliest expiry first and the day is added to demand history), physical counts, write-offs, and batch holds (quarantined, recalled, damaged). Each batch has a ledger and audit history.
+- Imported consumption history never changes stock; dispensing recorded in LASTMILE does. A day with imported history cannot also receive dispensing, so the two are never mixed.
+- Master data is deactivated rather than deleted. A facility or medicine that still holds stock or has open transfers or orders cannot be deactivated, and a medicine's substance, strength, form, and unit are locked once stock or history uses it.
+- The workspace currency (an ISO 4217 code) labels every cost. Unknown costs are shown as unavailable, never as zero.
+- Data readiness lists facilities without stock or routes, medicines without suppliers or history, stale reports, pairs with too little history (shown as not assessed, not as low risk), and missing costs, with a link to resolve each.
+
+Medicines, suppliers, facilities, and everything linked to them belong to one workspace. The database refuses any record that links master data from different workspaces.
+
 ## Gemini
 
 Ask Lastmile works without Gemini, using a deterministic summary that is labelled as such. To enable Gemini, set `GEMINI_API_KEY` and `GEMINI_MODEL` in `.env`, then check them:
@@ -204,7 +235,7 @@ The key stays on the server.
 pnpm lint
 pnpm typecheck
 pnpm test                # unit tests (domain logic, seed, assistant, sandbox)
-pnpm test:integration    # real PostgreSQL: inventory invariants, concurrency, transfers, orders, access, imports
+pnpm test:integration    # real PostgreSQL: inventory invariants, concurrency, transfers, orders, access, imports, onboarding
 pnpm test:e2e            # builds the app, starts the Auth Emulator, seeds the test database, runs Playwright
 ```
 
@@ -217,14 +248,16 @@ pnpm build
 pnpm start
 ```
 
-A `Dockerfile` is included. `NEXT_PUBLIC_*` values are compiled into the browser bundle, so pass them as build arguments. Server secrets are runtime environment variables only. Run `pnpm db:migrate` against the target database before starting a new version.
+A `Dockerfile` is included. `NEXT_PUBLIC_*` values are compiled into the browser bundle, so pass them as build arguments. Server secrets are runtime environment variables only. Back up the target database, then run `pnpm db:migrate` against it before starting a new version. Migrations are applied in order from `drizzle/` and are never run automatically by the application.
 
 ## Data assumptions and limitations
 
-- The bundled data is simulated. LASTMILE is not connected to any real facility's inventory.
+- The bundled data is simulated, and its figures are labelled in US dollars only so amounts always carry a unit. LASTMILE does not connect to external inventory systems; operational data enters through the forms and imports described above.
 - Policy thresholds, criticality tiers, the security score, and expiry rules are simulated defaults that need operational and pharmaceutical validation.
-- Forecasts use a transparent baseline method. Each forecast page shows a rolling-origin backtest of past fit (mean absolute error, WAPE, and bias over 7-day windows, skipping windows with stockout or missing days). Day-of-week effects, intermittent-demand methods, and backtest-driven model selection are not implemented, and no future accuracy is claimed.
-- Redistribution uses a heuristic, not a proven-optimal solver.
+- Forecasts use a transparent baseline method. Each forecast page shows a rolling-origin backtest of past fit, and the method benchmark compares it with simpler methods. On stable demand a long historical mean can match or beat it; the benchmark shows the measured comparison for your data. Day-of-week effects and automatic model selection are not implemented, and no future accuracy is claimed.
+- The pessimistic estimate is a normal approximation. The calibration check compares it with a Monte Carlo bootstrap on past data; neither is a calibrated probability.
+- Redistribution uses a heuristic, not a proven-optimal solver. The Sandbox allocation comparison can show simpler strategies doing as well or better on some measures.
+- Operational policy parameters are read-only in the application; changing them is a deployment decision.
 - Travel times, transport costs, and supplier lead times are estimates from the records, not live tracking.
 - Briefings are generated on request. There is no background monitoring or scheduled job.
 - Score history is not stored, so score changes over time are not shown.

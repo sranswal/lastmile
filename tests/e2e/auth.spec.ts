@@ -20,8 +20,8 @@ test.describe("authentication and access", () => {
 
   test("shows the signed-in user and simulated workspace, and signs out", async ({ page }) => {
     await signIn(page, "analyst@lastmile.demo");
-    await expect(page.getByText("analyst@lastmile.demo")).toBeVisible();
-    await expect(page.getByText("Read-only analyst")).toBeVisible();
+    await expect(page.getByText("analyst@lastmile.demo").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("Read-only analyst").filter({ visible: true })).toBeVisible();
     await expect(page.getByText(/Exploration workspace/).first()).toBeVisible();
     await signOut(page);
     await page.goto("/");

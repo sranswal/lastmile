@@ -3,7 +3,7 @@ import type { BatchRecord } from "../../domain/assess";
 import type { Observation } from "../../domain/demand";
 import { DEFAULT_POLICY, type Policy } from "../../domain/policy";
 import { projectInventory, type ProjectionSupply } from "../../domain/projection";
-import type { RedistributionPlan } from "../../domain/redistribution";
+import type { AllocationStrategy, RedistributionPlan } from "../../domain/redistribution";
 import { addDays } from "../../lib/dates";
 import { gaussian, hashString, mulberry32 } from "../../seed/rng";
 import { assessRecords, type NetworkRecords, type NetworkSnapshot } from "./network";
@@ -32,6 +32,8 @@ export interface Scenario {
   horizonDays: number;
   paths: number;
   seed: number;
+  /** Also compare allocation strategies on redistribution alone. Several times slower. */
+  compareAllocation?: boolean;
 }
 
 export type StrategyId = "baseline" | "redistribution" | "procurement" | "combined";
@@ -71,8 +73,32 @@ export interface PairOutcome {
   combinedStockoutDays: number;
 }
 
+export interface AllocationOutcome {
+  id: AllocationStrategy;
+  label: string;
+  transferCount: number;
+  transferUnits: number;
+  /** Sum over pairs of criticality weight x unmet units / daily demand (days of unmet demand). */
+  weightedUnmetDays: number;
+  stockoutDays: number;
+  expiredUnits: number;
+  /** Procurement still recommended after this plan, in units and in days of each pair's demand. */
+  residualProcurementUnits: number;
+  residualProcurementDays: number;
+  transportCost: number;
+  costIncomplete: boolean;
+  /** Donor pairs that run out more often than with no intervention. */
+  donorsHarmed: number;
+  /** Among pairs short without intervention: lowest and mean share of that shortfall removed. */
+  worstServedShare: number | null;
+  meanServedShare: number | null;
+}
+
 export interface SandboxResult {
   scenario: Scenario;
+  /** Redistribution-only comparison of allocation strategies under the same checks and paths. */
+  allocation?: AllocationOutcome[];
+  allocationNotes?: string[];
   asOf: string;
   policyVersion: string;
   /** Fingerprint of the starting records, to confirm a rerun used identical starting conditions. */
@@ -294,6 +320,233 @@ function strategyInputs(
   return { transfers, orders };
 }
 
+interface PairSim {
+  unmet: number;
+  days: number;
+  out: number;
+  expired: number;
+  demand: number;
+  lambda: number;
+  tier: number;
+}
+interface Simulation {
+  perPair: Map<string, PairSim>;
+  totals: {
+    unmet: number;
+    demand: number;
+    days: number;
+    pairsOut: number;
+    tier1Out: number;
+    expired: number;
+  };
+}
+
+/** Plays one set of interventions forward over seeded demand paths. Pure. Means over paths. */
+function simulate(
+  snapshot: NetworkSnapshot,
+  inputs: StrategyInputs,
+  demandMultiplier: Map<string, number>,
+  horizon: number,
+  paths: number,
+  seed: number,
+): Simulation {
+  const removals = new Map<string, Map<number, number>>();
+  const extras = new Map<string, ProjectionSupply[]>();
+  for (const t of inputs.transfers) {
+    const rm = removals.get(t.donorKey) ?? removals.set(t.donorKey, new Map()).get(t.donorKey)!;
+    for (const l of t.lines) rm.set(l.batchId, (rm.get(l.batchId) ?? 0) + l.quantity);
+    const ex = extras.get(t.recipientKey) ?? extras.set(t.recipientKey, []).get(t.recipientKey)!;
+    for (const l of t.lines)
+      ex.push({ quantity: l.quantity, arrivalDay: t.arrivalDay, expiryDate: l.expiryDate });
+  }
+  for (const o of inputs.orders) {
+    const ex = extras.get(o.key) ?? extras.set(o.key, []).get(o.key)!;
+    ex.push({ quantity: o.quantity, arrivalDay: o.arrivalDay });
+  }
+  const perPair = new Map<string, PairSim>();
+  const totals = { unmet: 0, demand: 0, days: 0, pairsOut: 0, tier1Out: 0, expired: 0 };
+  for (const p of snapshot.pairs) {
+    const a = p.assessment;
+    if (a.demand.dailyDemand === null) continue;
+    const k = `${p.facility.id}|${p.medicine.id}`;
+    const mult = demandMultiplier.get(k) ?? 1;
+    const lambda = a.demand.dailyDemand;
+    const sigma = a.demand.dailyStdDev ?? 0;
+    const rm = removals.get(k);
+    const batches = (snapshot.batches.get(k) ?? [])
+      .filter((b: BatchRecord) => b.status === "active")
+      .map((b) => ({
+        id: b.id,
+        expiryDate: b.expiryDate,
+        units: Math.max(0, b.onHand - b.reserved - b.quarantined - (rm?.get(b.id) ?? 0)),
+      }));
+    const supplies = [
+      ...a.incoming.counted.map((c) => ({ quantity: c.quantity, arrivalDay: c.arrivalDay })),
+      ...(extras.get(k) ?? []),
+    ];
+    const r: PairSim = {
+      unmet: 0,
+      days: 0,
+      out: 0,
+      expired: 0,
+      demand: 0,
+      lambda: lambda * mult,
+      tier: p.medicine.tier,
+    };
+    for (let path = 0; path < paths; path++) {
+      const rng = mulberry32(hashString(`${seed}:${path}:${k}`));
+      const daily = Array.from({ length: horizon }, () =>
+        Math.max(0, lambda * mult + sigma * Math.sqrt(mult) * gaussian(rng)),
+      );
+      const cum = [0];
+      for (const d of daily) cum.push(cum[cum.length - 1]! + d);
+      const res = projectInventory({
+        asOf: snapshot.asOf,
+        batches,
+        supplies,
+        cumulativeDemand: (t) => cum[Math.min(t, horizon)]!,
+        horizonDays: horizon,
+        elapsedDays: a.freshness.rolledForwardDays,
+      });
+      r.unmet += res.unmetUnits / paths;
+      r.days += res.endBalances.filter((b) => b <= 0).length / paths;
+      if (res.stockoutDay !== null) r.out += 1 / paths;
+      r.expired += res.expiryLosses.reduce((s, l) => s + l.units, 0) / paths;
+      r.demand += cum[horizon]! / paths;
+    }
+    perPair.set(k, r);
+    totals.unmet += r.unmet;
+    totals.demand += r.demand;
+    totals.days += r.days;
+    totals.pairsOut += r.out;
+    if (p.medicine.tier === 1) totals.tier1Out += r.out;
+    totals.expired += r.expired;
+  }
+  return { perPair, totals };
+}
+const ALLOCATION_LABELS: Record<AllocationStrategy, string> = {
+  lastmile: "LASTMILE (priority, best outcome)",
+  fcfs: "First come, first served",
+  nearest: "Nearest feasible donor",
+  largest_surplus: "Largest eligible surplus",
+};
+
+/**
+ * Compares allocation strategies on redistribution alone, over the same demand paths. Every
+ * strategy passes the same hard checks; only queue order and donor choice differ. The notes state
+ * which strategy did best on each measure, including when LASTMILE is not best.
+ */
+function compareAllocations(
+  snapshot: NetworkSnapshot,
+  baseline: Simulation,
+  demandMultiplier: Map<string, number>,
+  horizon: number,
+  paths: number,
+  seed: number,
+  maxTransfers: number | null,
+  policy: Policy,
+): { outcomes: AllocationOutcome[]; notes: string[] } {
+  const ids: AllocationStrategy[] = ["lastmile", "fcfs", "nearest", "largest_surplus"];
+  const outcomes = ids.map((id): AllocationOutcome => {
+    const plan = planFromSnapshot(snapshot, policy, id);
+    const inputs = strategyInputs(
+      "redistribution",
+      plan,
+      [],
+      maxTransfers,
+      policy,
+      snapshot.asOf,
+      snapshot.generatedAt,
+    );
+    const sim = simulate(snapshot, inputs, demandMultiplier, horizon, paths, seed);
+    const residual = procurementFromSnapshot(snapshot, plan, policy);
+    const lambdaOf = new Map(
+      snapshot.pairs.map((p) => [
+        `${p.facility.id}|${p.medicine.id}`,
+        p.assessment.demand.dailyDemand,
+      ]),
+    );
+    let weighted = 0;
+    for (const [, r] of sim.perPair)
+      if (r.lambda > 0)
+        weighted += policy.criticalityWeight[r.tier as 1 | 2 | 3] * (r.unmet / r.lambda);
+    const donors = new Set(inputs.transfers.map((t) => t.donorKey));
+    let harmed = 0;
+    for (const k of donors) {
+      const after = sim.perPair.get(k);
+      const before = baseline.perPair.get(k);
+      if (after && before && after.days > before.days + 0.05) harmed++;
+    }
+    const shares: number[] = [];
+    for (const [k, b] of baseline.perPair)
+      if (b.unmet > 0.5) {
+        const a = sim.perPair.get(k)!;
+        shares.push(Math.max(0, Math.min(1, 1 - a.unmet / b.unmet)));
+      }
+    return {
+      id,
+      label: ALLOCATION_LABELS[id],
+      transferCount: inputs.transfers.length,
+      transferUnits: inputs.transfers.reduce(
+        (s, t) => s + t.lines.reduce((m, l) => m + l.quantity, 0),
+        0,
+      ),
+      weightedUnmetDays: Math.round(weighted * 10) / 10,
+      stockoutDays: Math.round(sim.totals.days * 10) / 10,
+      expiredUnits: Math.round(sim.totals.expired),
+      residualProcurementUnits: residual.reduce((s, i) => s + i.recommendation.quantity, 0),
+      residualProcurementDays:
+        Math.round(
+          residual.reduce((s, i) => {
+            const l = lambdaOf.get(`${i.pair.facility.id}|${i.pair.medicine.id}`);
+            return s + (l ? i.recommendation.quantity / l : 0);
+          }, 0) * 10,
+        ) / 10,
+      transportCost: Math.round(inputs.transfers.reduce((s, t) => s + (t.cost ?? 0), 0)),
+      costIncomplete: inputs.transfers.some((t) => t.cost === null),
+      donorsHarmed: harmed,
+      worstServedShare: shares.length ? Math.round(Math.min(...shares) * 1000) / 1000 : null,
+      meanServedShare: shares.length
+        ? Math.round((shares.reduce((s, x) => s + x, 0) / shares.length) * 1000) / 1000
+        : null,
+    };
+  });
+
+  const notes: string[] = [];
+  const measures: { key: keyof AllocationOutcome; label: string; better: "low" | "high" }[] = [
+    { key: "weightedUnmetDays", label: "criticality-weighted unmet demand", better: "low" },
+    { key: "stockoutDays", label: "stockout facility-medicine days", better: "low" },
+    { key: "expiredUnits", label: "expired units", better: "low" },
+    {
+      key: "residualProcurementDays",
+      label: "residual procurement (days of demand)",
+      better: "low",
+    },
+    { key: "transportCost", label: "transport cost", better: "low" },
+    { key: "meanServedShare", label: "average share of each shortage removed", better: "high" },
+  ];
+  for (const m of measures) {
+    const values = outcomes.map((o) => o[m.key] as number | null);
+    if (values.some((v) => v === null)) continue;
+    const best =
+      m.better === "low" ? Math.min(...(values as number[])) : Math.max(...(values as number[]));
+    const winners = outcomes.filter((o) => o[m.key] === best).map((o) => o.label);
+    const lm = outcomes[0]![m.key] as number;
+    notes.push(
+      winners.length === outcomes.length
+        ? `All strategies tie on ${m.label}.`
+        : lm === best
+          ? `LASTMILE is best${winners.length > 1 ? " (tied)" : ""} on ${m.label}.`
+          : `${winners.join(" and ")} ${winners.length > 1 ? "do" : "does"} better than LASTMILE on ${m.label} (${best} vs ${lm}).`,
+    );
+  }
+  if (outcomes.every((o) => o.donorsHarmed === 0))
+    notes.push("No strategy made a donor run out more often than without intervention.");
+  notes.push(
+    "Unmet demand for unlike medicines is compared in days of each pair's own demand, weighted by criticality, not in raw units.",
+  );
+  return { outcomes, notes };
+}
 /** Runs a scenario across all strategies. Pure apart from reading `base`. */
 export function runSandbox(
   base: NetworkRecords,
@@ -324,6 +577,7 @@ export function runSandbox(
     string,
     { baseline: { unmet: number; days: number }; combined: { unmet: number; days: number } }
   >();
+  let baselineSim: Simulation | null = null;
   const strategies = ids.map((id) => {
     const inputs = strategyInputs(
       id,
@@ -334,83 +588,19 @@ export function runSandbox(
       snapshot.asOf,
       snapshot.generatedAt,
     );
-    const removals = new Map<string, Map<number, number>>();
-    const extras = new Map<string, ProjectionSupply[]>();
-    for (const t of inputs.transfers) {
-      const rm = removals.get(t.donorKey) ?? removals.set(t.donorKey, new Map()).get(t.donorKey)!;
-      for (const l of t.lines) rm.set(l.batchId, (rm.get(l.batchId) ?? 0) + l.quantity);
-      const ex = extras.get(t.recipientKey) ?? extras.set(t.recipientKey, []).get(t.recipientKey)!;
-      for (const l of t.lines)
-        ex.push({ quantity: l.quantity, arrivalDay: t.arrivalDay, expiryDate: l.expiryDate });
-    }
-    for (const o of inputs.orders) {
-      const ex = extras.get(o.key) ?? extras.set(o.key, []).get(o.key)!;
-      ex.push({ quantity: o.quantity, arrivalDay: o.arrivalDay });
-    }
-
-    let unmet = 0;
-    let demand = 0;
-    let days = 0;
-    let pairsOut = 0;
-    let tier1Out = 0;
-    let expired = 0;
-    for (const p of snapshot.pairs) {
-      const a = p.assessment;
-      if (a.demand.dailyDemand === null) continue;
-      const k = `${p.facility.id}|${p.medicine.id}`;
-      const mult = demandMultiplier.get(k) ?? 1;
-      const lambda = a.demand.dailyDemand;
-      const sigma = a.demand.dailyStdDev ?? 0;
-      const rm = removals.get(k);
-      const batches = (snapshot.batches.get(k) ?? [])
-        .filter((b: BatchRecord) => b.status === "active")
-        .map((b) => ({
-          id: b.id,
-          expiryDate: b.expiryDate,
-          units: Math.max(0, b.onHand - b.reserved - b.quarantined - (rm?.get(b.id) ?? 0)),
-        }));
-      const supplies = [
-        ...a.incoming.counted.map((c) => ({ quantity: c.quantity, arrivalDay: c.arrivalDay })),
-        ...(extras.get(k) ?? []),
-      ];
-      let pUnmet = 0;
-      let pDays = 0;
-      let pOut = 0;
-      for (let path = 0; path < paths; path++) {
-        const rng = mulberry32(hashString(`${scenario.seed}:${path}:${k}`));
-        const daily = Array.from({ length: horizon }, () =>
-          Math.max(0, lambda * mult + sigma * Math.sqrt(mult) * gaussian(rng)),
-        );
-        const cum = [0];
-        for (const d of daily) cum.push(cum[cum.length - 1]! + d);
-        const res = projectInventory({
-          asOf: snapshot.asOf,
-          batches,
-          supplies,
-          cumulativeDemand: (t) => cum[Math.min(t, horizon)]!,
-          horizonDays: horizon,
-          elapsedDays: a.freshness.rolledForwardDays,
-        });
-        const out = res.endBalances.filter((b) => b <= 0).length;
-        pUnmet += res.unmetUnits;
-        pDays += out;
-        if (res.stockoutDay !== null) pOut++;
-        expired += res.expiryLosses.reduce((s, l) => s + l.units, 0) / paths;
-        demand += cum[horizon]! / paths;
-      }
-      unmet += pUnmet / paths;
-      days += pDays / paths;
-      pairsOut += pOut / paths;
-      if (p.medicine.tier === 1) tier1Out += pOut / paths;
-      if (id === "baseline" || id === "combined") {
+    const sim = simulate(snapshot, inputs, demandMultiplier, horizon, paths, scenario.seed);
+    const { unmet, demand, days, pairsOut, tier1Out, expired } = sim.totals;
+    if (id === "baseline" || id === "combined") {
+      for (const [k, r] of sim.perPair) {
         const e = perPair.get(k) ?? {
           baseline: { unmet: 0, days: 0 },
           combined: { unmet: 0, days: 0 },
         };
-        e[id] = { unmet: pUnmet / paths, days: pDays / paths };
+        e[id] = { unmet: r.unmet, days: r.days };
         perPair.set(k, e);
       }
     }
+    if (id === "baseline") baselineSim = sim;
     const outcome: StrategyOutcome = {
       id,
       label: labels[id],
@@ -433,6 +623,19 @@ export function runSandbox(
     };
     return outcome;
   });
+
+  const allocation = scenario.compareAllocation
+    ? compareAllocations(
+        snapshot,
+        baselineSim!,
+        demandMultiplier,
+        horizon,
+        paths,
+        scenario.seed,
+        maxTransfers,
+        policy,
+      )
+    : null;
 
   const pairInfo = new Map(snapshot.pairs.map((p) => [`${p.facility.id}|${p.medicine.id}`, p]));
   const worstPairs: PairOutcome[] = [...perPair]
@@ -472,6 +675,7 @@ export function runSandbox(
     policyVersion: policy.version,
     dataFingerprint: fingerprint(base),
     strategies,
+    ...(allocation ? { allocation: allocation.outcomes, allocationNotes: allocation.notes } : {}),
     worstPairs,
     remainingRisks,
     notes: [

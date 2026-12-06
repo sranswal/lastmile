@@ -19,7 +19,9 @@ test("Rescue finds expiring atorvastatin and a facility that can use it in time"
   await expect(section).toBeVisible();
   await expect(section.getByText(/projected to expire unused/)).toBeVisible();
   await expect(section.getByText("Rescues expiring stock").first()).toBeVisible();
-  await expect(page.getByText("Expired units on hand")).toBeVisible();
+  await expect(page.getByText("Expired on hand")).toBeVisible();
+  await expect(page.getByText(/Expiring unused, next 28 d/)).toBeVisible();
+  await expect(page.getByText(/Expiring unused, next 120 d/)).toBeVisible();
   await noAxeViolations(page);
 });
 
