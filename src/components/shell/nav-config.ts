@@ -9,6 +9,7 @@ import {
   Route,
   ShoppingCart,
   TrendingDown,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -33,4 +34,5 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/ask", module: "Ask Lastmile", label: "Decision assistant", icon: MessageSquareText },
   { href: "/sandbox", module: "Sandbox", label: "Scenario simulation", icon: FlaskConical },
   { href: "/data", module: "Data", label: "Quality, import, export", icon: Database },
+  { href: "/members", module: "Members", label: "Access and invitations", icon: Users },
 ];

@@ -59,6 +59,18 @@ test("Network map renders facilities, routes, and filters with an accessible lis
   await noAxeViolations(page);
 });
 
+test("Briefing lists prioritized items linked to their actions and records a review baseline", async ({
+  page,
+}) => {
+  await page.goto("/briefing");
+  await expect(page.getByText("Critical alert").first()).toBeVisible();
+  await page.getByRole("button", { name: "Mark reviewed" }).click();
+  await expect(
+    page.getByText(/Changes are compared with the review by admin@lastmile.demo/),
+  ).toBeVisible();
+  await noAxeViolations(page);
+});
+
 test("Sandbox runs a scenario through the real engines and reproduces it exactly", async ({
   page,
 }) => {
