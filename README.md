@@ -1,16 +1,85 @@
+<p align="center"><img src="public/brand/lastmile-logo.svg" alt="LASTMILE, Predictive Medicine Security Network" width="360"></p>
+
 # LASTMILE
 
-**Predictive Medicine Security Network.** Medicine without gaps.
+**Medicine without gaps.** Predictive Medicine Security Network.
 
-LASTMILE helps a network of health facilities prevent essential medicine stockouts before patients are affected. It forecasts shortages from consumption history, finds safe surplus elsewhere in the network, recommends transfers and purchases, runs them through an approved workflow, and explains every recommendation from the records behind it.
+**Live application:** https://lastmile-health.vercel.app (choose **Explore LASTMILE** to tour a simulated network without an account)
 
-A shortage somewhere doesn't have to mean a shortage everywhere.
+LASTMILE helps a district health network prevent essential medicine stockouts before patients are affected. It forecasts shortages at every facility from its own consumption history, finds safe surplus elsewhere in the network, rescues stock that would otherwise expire, plans the procurement that remains, runs every transfer and order through an approved human workflow, and explains each recommendation from the records behind it.
 
-## The problem
+## Challenge
 
-Facilities run out of essential medicines while the same medicines sit unused, or expire, at other facilities nearby. The usual causes are fragmented stock visibility, reactive ordering, slow approvals, and no shared view of what will run out next. LASTMILE gives administrators one view of the network, a deadline for each intervention, and a controlled way to act.
+**Selected challenge:** The Last-Mile Healthcare Crisis: Preventing Essential Medicine Stockouts Before They Happen.
 
-## What it does
+**Problem.** Facilities run out of essential medicines while the same medicines sit unused, or expire, at facilities nearby. The causes are fragmented stock visibility, reactive ordering, slow approvals, and no shared view of what will run out next, and the smallest, most remote facilities are hit first.
+
+**Primary persona.** A district healthcare supply-chain administrator who coordinates essential medicine availability across a district warehouse, hospitals, community health centres, and primary health centres, and has to decide each day where to intervene first.
+
+**Supporting personas** (each a role in LASTMILE, bound to one facility unless network-wide):
+
+| Role                   | Typical work in LASTMILE                                                         |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| Network administrator  | Sets up the network, policy, and access; sees and acts across all facilities     |
+| Facility administrator | Manages one facility's people and transfer requests                              |
+| Inventory operator     | Records receipts, dispensing, counts, holds; dispatches and receives transfers   |
+| Transfer approver      | Approves transfers out of their facility (never their own submissions)           |
+| Procurement officer    | Plans orders and confirms them (a second officer must confirm what one requests) |
+| Read-only analyst      | Reviews forecasts, plans, and reports                                            |
+
+**How LASTMILE meets the challenge.**
+
+| Challenge capability                 | Where it is in LASTMILE                 | What it does                                                                                                                                                           |
+| ------------------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Predictive stockout intelligence  | Pulse, Foresight, Briefing              | Per-facility demand forecasts with adaptive method selection, expected and pessimistic stockout dates, intervention deadlines, and a prioritized queue                 |
+| 2. Medicine expiry intelligence      | Rescue, Foresight                       | First-expiry-first-out projection of units that will expire unused, and transfers that move them to facilities able to use them in time                                |
+| 3. Smart resource redistribution     | Lifeline, Network                       | Constraint-checked donor search, marginal-benefit allocation across the network, rejected donors with reasons, and an approval workflow that reserves stock atomically |
+| 4. Intelligent procurement planning  | Source                                  | Orders sized for what redistribution cannot cover, emergency flags when normal lead time is too slow, and a two-person order workflow                                  |
+| 5. Explainable decision intelligence | Ask Lastmile, every recommendation card | Every figure traces to records and rules; Ask Lastmile answers questions by calling read-only analytical tools with the user's workspace, roles, and facilities        |
+
+Sandbox tests any of these against simulated crises, and the Medicine Security Score summarizes each facility.
+
+## How it works, end to end
+
+1. **Detect.** Every facility-medicine pair is assessed from its stock, batches, confirmed incoming supply, and consumption history. Pulse shows predicted stockouts, life-saving medicine alerts, and the deadline by which action must start.
+2. **Understand.** Foresight shows the demand estimate and the method chosen for it, the expected and pessimistic stockout, which supply was counted and which was not (and why), and the data quality behind the forecast.
+3. **Redistribute.** Lifeline searches every other facility for stock it can spare without breaching its own safety stock, checks routes, cold chain, shelf life on arrival, and use before expiry, and builds a network-wide plan. Rejected donors are listed with the reason.
+4. **Rescue.** Rescue finds batches projected to expire unused and facilities that can consume them first.
+5. **Procure.** Source orders only what redistribution leaves uncovered, shows the order deadline, and flags emergencies.
+6. **Decide and act.** People submit, approve, dispatch, receive, and reconcile transfers; procurement officers request and confirm orders. Approval re-checks every constraint against current records and reserves the stock in the same transaction. Nobody approves their own request.
+7. **Verify.** The inventory ledger, audit history, and reconciliation check record every change; Sandbox shows what each strategy would have achieved under a crisis; Ask Lastmile explains any figure.
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI["Next.js pages<br/>(React Server Components)"]
+    FB["Firebase Auth client<br/>(Google, email and password)"]
+  end
+  subgraph Vercel["Vercel Functions (Node.js)"]
+    SA["Server actions and route handlers<br/>(authorization, validation)"]
+    DOM["Domain engines (src/domain)<br/>forecast, projection, redistribution,<br/>procurement, score, sandbox"]
+    AI["Ask Lastmile<br/>(read-only tools)"]
+  end
+  DB[("Neon PostgreSQL<br/>ledger, audit, policies")]
+  ADM["Firebase Admin SDK<br/>(token and session verification)"]
+  GEM["Google Gemini"]
+  UI --> SA
+  FB -- "ID token" --> SA
+  SA --> ADM
+  SA --> DOM
+  SA --> DB
+  DOM --> DB
+  AI --> DOM
+  AI -. "optional" .-> GEM
+```
+
+- **Next.js and TypeScript** (strict) form one application: pages, server actions, route handlers, and the domain engines, which are framework-free TypeScript in `src/domain`.
+- **PostgreSQL** (Neon in production) holds every record. **Drizzle** defines the schema and the SQL migrations in `drizzle/`; database constraints and triggers enforce non-negative balances, the append-only ledger and audit log, immutable policy versions, and workspace isolation.
+- **Firebase Authentication** proves identity in the browser. The **Firebase Admin SDK** verifies ID tokens on the server and issues HTTP-only session cookies. Access itself (workspaces, roles, facilities) lives in PostgreSQL.
+- **Google Gemini** writes Ask Lastmile's answers from tool results when it is configured; otherwise a labelled deterministic summary answers from the same tools.
+- **Vercel** hosts the application. Render (Docker) and Google Cloud Run are documented alternatives that were tested locally but are not deployed.
+
+## Modules
 
 | Module           | Purpose                                                                                                                                                                                                                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,7 +94,7 @@ Facilities run out of essential medicines while the same medicines sit unused, o
 | **Sandbox**      | Zero Stockout Mission: preset or custom crisis scenarios played through the same engines, comparing no intervention, redistribution, procurement, and both, with an optional comparison of allocation strategies.                                                                         |
 | **Admin**        | Guided network setup and data readiness, and permanent maintenance of facilities, the medicine catalogue, suppliers and supplier items, routes, workspace currency, and inventory records (opening balances, deliveries, dispensing, counts, write-offs, batch holds, and batch history). |
 | **Data**         | Data-quality indicators, CSV export, and validated CSV import of facilities, medicines, suppliers, supplier items, routes, opening stock, consumption history, and stock counts.                                                                                                          |
-| **Members**      | Invitation-based access with facility-scoped roles.                                                                                                                                                                                                                                       |
+| **Members**      | Invitations, reviewed access requests, and facility-scoped roles.                                                                                                                                                                                                                         |
 
 Every page under Facilities shows the **Medicine Security Score** for that facility.
 
@@ -193,7 +262,9 @@ Exploration accounts exist only in the emulator, use the password `lastmile-demo
    pnpm admin:bootstrap --email you@example.org --workspace operational
    ```
 
-   This works only while the workspace has no network administrator. Further people are invited from **Members**.
+   This works only while the workspace has no network administrator.
+
+**Access lifecycle.** People sign in with Google or with an email and password (account creation, verification email with a 60-second resend cooldown, and password reset all use Firebase; LASTMILE stores no passwords). An unverified email never gets a session. A verified account with no membership sees an access page: it can accept an invitation link, request access (name, organization, optional facility, intended use, and reason; the email comes from the verified sign-in), follow or withdraw a pending request, explore the guest network, or sign out. Under **Members**, a network administrator approves a request by choosing the role and facility, or declines it; approval never grants network administration, nobody decides their own request, and the membership, decision, and audit record are written in one transaction. Invitations remain a direct alternative.
 
 ## Guest exploration
 
@@ -252,9 +323,11 @@ pnpm ai:check --ping   # also sends one minimal generation request
 
 The key stays on the server.
 
-- **Tools:** the model can call only read-only tools that return figures computed by LASTMILE.
+- **Context:** each request carries the signed-in user's workspace, whether its data is simulated, the evaluation date, and the user's roles and facilities, taken from the server session. Questions about "my facility" resolve to the user's own scope, and follow-up questions reuse the facility and medicine asked about earlier (up to six turns).
+- **Tools:** the model can call only read-only tools that return figures computed by LASTMILE: policy, network overview, facilities, medicines, stockout forecasts, redistribution options with rejected donors, procurement recommendations, shortages, expiry exposure, and transfer details.
+- **Grounding:** every figure must come from a tool result; answers that state figures without consulting a tool are replaced by the deterministic summary.
 - **Limits:** questions are limited per user per minute, tool rounds and the whole request time are bounded, and rate-limit errors are retried once.
-- **Fallback:** if Gemini fails, or states figures without consulting the tools, the deterministic summary is shown with the reason.
+- **Fallback:** if Gemini is disabled, fails, or states figures without consulting the tools, the deterministic summary answers from the same tools and says why. Every answer is labelled with which of the two produced it.
 - **No changes:** the assistant cannot approve, reserve, order, or change anything.
 
 ## Testing
@@ -278,9 +351,9 @@ pnpm start
 
 A `Dockerfile` is included. `NEXT_PUBLIC_*` values are compiled into the browser bundle, so pass them as build arguments. Server secrets are runtime environment variables only. Back up the target database, then run `pnpm db:migrate` against it before starting a new version. Migrations are applied in order from `drizzle/` and are never run automatically by the application.
 
-## Deployment (Render and Neon)
+## Deployment
 
-LASTMILE deploys as one Docker web service (the full Next.js application) on Render, with PostgreSQL on Neon and the existing Firebase project. The image listens on `PORT` (Render sets it, default `10000`) on `0.0.0.0`. `GET /api/health` reports only that the server process is up and does not touch the database.
+The live application runs on **Vercel** (Hobby plan, Fluid compute) with PostgreSQL on **Neon** and the project's **Firebase** Authentication. The whole Next.js application deploys as one project; there is no separate backend. Render (Docker) and Google Cloud Run are documented below as alternatives that were tested locally; neither is deployed.
 
 ### 1. Neon database
 
@@ -291,48 +364,40 @@ LASTMILE deploys as one Docker web service (the full Next.js application) on Ren
    DATABASE_URL='<direct connection string>' pnpm db:migrate
    ```
 
-   Do not run `pnpm db:seed` against it, and do not restore local backups or copy local users into it. The operational workspace starts empty and is set up in the application. Guests use the in-memory simulated network and need no seed.
+   Do not restore local backups or copy local users into it. The operational workspace starts empty and is set up in the application. Guests use the in-memory simulated network and need no seed.
 
-3. Use the **pooled** string for the service. Change `sslmode=require` to `sslmode=verify-full`: the `pg` driver already treats `require` as full verification and warns that this will change, so `verify-full` keeps today's behaviour. The application uses only transaction-scoped advisory locks and `SET LOCAL`, which Neon's transaction-mode pooler supports, and each instance opens at most 10 connections.
+3. Use the **pooled** string for the application. Change `sslmode=require` to `sslmode=verify-full`: the `pg` driver already treats `require` as full verification and warns that this will change. The application uses only transaction-scoped advisory locks and `SET LOCAL`, which Neon's transaction-mode pooler supports. Each function instance opens at most 10 connections and closes idle ones after 10 seconds; the pooler accepts up to 10,000 client connections and queues work beyond the compute's active limit.
 
-Before every later migration, create a Neon branch (or a dump) as a restore point, run `pnpm db:migrate` with the direct string, then deploy the new version. The image does not contain the migration tooling, and the application never migrates on its own.
+Before every later migration, create a Neon branch (or a dump) as a restore point, run `pnpm db:migrate` with the direct string, then deploy the version that needs it. The application never migrates on its own.
 
-### 2. Render web service
+### 2. Vercel project
 
-Create a **Web Service** from the GitHub repository with:
+Import the GitHub repository (on Hobby it must belong to a personal account, not an organization). Framework preset **Next.js**, root directory the repository root, default build and install commands, no `vercel.json`. Under Settings, Functions: Fluid compute on (the default for new projects), Function Region **Singapore (`sin1`)** next to Neon's `ap-southeast-1`, and Max Duration **60 seconds**. Node.js 24.x is selected by `engines` in `package.json`.
 
-| Setting           | Value                                                                    |
-| ----------------- | ------------------------------------------------------------------------ |
-| Language          | Docker                                                                   |
-| Branch            | `main`                                                                   |
-| Dockerfile path   | `./Dockerfile` (repository root)                                         |
-| Docker command    | empty (the image's `CMD` is used)                                        |
-| Health check path | empty on the Free plan (TCP check); `/api/health` on a paid plan         |
-| Auto-deploy       | your choice; migrations must be applied before a version that needs them |
+### 3. Environment variables (Production)
 
-Render passes every environment variable to the Docker build as a build argument as well as to the running service. The Dockerfile declares only the four `NEXT_PUBLIC_FIREBASE_*` build arguments, so other values, including secrets, never reach the build or the image. Do not use Render secret files for this service.
+| Variable                                  | Value                                                                           | Secret |
+| ----------------------------------------- | ------------------------------------------------------------------------------- | ------ |
+| `ENABLE_EXPERIMENTAL_COREPACK`            | `1`, so the build uses the pinned pnpm 12 from `packageManager`                 | No     |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`         | Firebase project id (compiled in at build time)                                 | No     |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`            | Firebase web API key (public; compiled in at build time)                        | No     |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`        | `<project-id>.firebaseapp.com`                                                  | No     |
+| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | leave unset                                                                     | No     |
+| `DATABASE_URL`                            | Neon **pooled** string with `sslmode=verify-full`                               | Yes    |
+| `FIREBASE_CLIENT_EMAIL`                   | service account client email                                                    | Yes    |
+| `FIREBASE_PRIVATE_KEY`                    | service account private key (multi-line or with `\n` escapes)                   | Yes    |
+| `FIREBASE_ADMIN_USE_ADC`                  | `false`                                                                         | No     |
+| `GUEST_ACCESS_ENABLED`                    | `true` to offer guest exploration                                               | No     |
+| `GUEST_SESSION_SECRET`                    | at least 32 random characters                                                   | Yes    |
+| `GUEST_CLIENT_IP_HEADER`                  | `x-real-ip` (Vercel overwrites the forwarded headers with the caller's address) | No     |
+| `GUEST_SANDBOX_ENABLED`                   | `false` (see the limits below)                                                  | No     |
+| `SANDBOX_MAX_PATHS`                       | `50`                                                                            | No     |
+| `SANDBOX_MAX_HORIZON_DAYS`                | `28`                                                                            | No     |
+| `GEMINI_ENABLED`                          | `false` until Gemini generation has been verified live                          | No     |
 
-### 3. Environment variables
+Do not set `FIREBASE_AUTH_EMULATOR_HOST` or `LASTMILE_SECURE_COOKIES` (cookies are Secure by default). `GEMINI_API_KEY` and `GEMINI_MODEL` are added only when Gemini is enabled. Only the `NEXT_PUBLIC_FIREBASE_*` values reach the browser bundle, and the build does not connect to the database. Keep production secrets scoped to the Production environment, not Preview.
 
-| Variable                                  | Value                                                         | Secret |
-| ----------------------------------------- | ------------------------------------------------------------- | ------ |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`         | Firebase project id (used at build time)                      | No     |
-| `NEXT_PUBLIC_FIREBASE_API_KEY`            | Firebase web API key (public; used at build time)             | No     |
-| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`        | `<project-id>.firebaseapp.com`                                | No     |
-| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | leave unset or empty                                          | No     |
-| `DATABASE_URL`                            | Neon **pooled** string with `sslmode=verify-full`             | Yes    |
-| `FIREBASE_CLIENT_EMAIL`                   | service account client email                                  | Yes    |
-| `FIREBASE_PRIVATE_KEY`                    | service account private key (multi-line or with `\n` escapes) | Yes    |
-| `FIREBASE_ADMIN_USE_ADC`                  | `false` (Render has no Google service identity)               | No     |
-| `GUEST_ACCESS_ENABLED`                    | `true` to offer guest exploration                             | No     |
-| `GUEST_SESSION_SECRET`                    | at least 32 random characters                                 | Yes    |
-| `GEMINI_ENABLED`                          | `false` until Gemini has been verified live                   | No     |
-| `SANDBOX_MAX_PATHS`                       | `30` on the Free plan; unset on larger plans                  | No     |
-| `SANDBOX_MAX_HORIZON_DAYS`                | `28` on the Free plan; unset on larger plans                  | No     |
-
-Do not set `FIREBASE_AUTH_EMULATOR_HOST`, `LASTMILE_SECURE_COOKIES`, `PORT`, or `NODE_OPTIONS` (the image sets a connection setting in `NODE_OPTIONS` that CPU-limited instances need). Leave `GUEST_CLIENT_IP_HEADER` unset unless you have confirmed which header your platform overwrites with the caller's address. `GEMINI_API_KEY` and `GEMINI_MODEL` are added only when Gemini is enabled. The `NEXT_PUBLIC_*` values are compiled in at build time, so changing them needs a new deploy.
-
-Generate the guest secret without displaying it, for example by copying it straight to the clipboard and pasting it into Render:
+Generate the guest secret without displaying it, for example by copying it straight to the clipboard:
 
 ```bash
 node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64url'))" | clip      # Windows
@@ -341,78 +406,69 @@ node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64
 
 ### 4. Firebase
 
-Add the service's `onrender.com` domain (and any custom domain) under Authentication, Settings, **Authorized domains** in the Firebase project. Sign-in uses popups through the project's `firebaseapp.com` auth domain, so nothing else changes.
+Enable the Google and Email/Password sign-in providers. Add the `vercel.app` production domain (and any custom domain) under Authentication, Settings, **Authorized domains**. Sign-in uses popups through the project's `firebaseapp.com` auth domain. Preview deployments get other domains, so sign-in works there only if you add those too.
 
 ### 5. First administrator
 
-Sign up in the deployed application with the administrator's email and verify it. Then, from your workstation with the real Firebase Admin credentials in your local `.env`, run the bootstrap once with `DATABASE_URL` set to the Neon direct string for that command only:
+Sign in to the deployed application with the administrator's verified email (it shows the access page). Then, from your workstation with the real Firebase Admin credentials in your local `.env`, run the bootstrap once per workspace with `DATABASE_URL` set to the Neon direct string for that command only:
 
 ```bash
 DATABASE_URL='<direct connection string>' pnpm admin:bootstrap --email you@example.org --workspace operational
+DATABASE_URL='<direct connection string>' pnpm admin:bootstrap --email you@example.org --workspace exploration
 ```
 
-It refuses once the workspace has a network administrator. Everyone else is invited from **Members**.
+Each refuses once its workspace has a network administrator. Everyone else joins by invitation or by an approved access request under **Members**.
 
 ### 6. Verification after deploy
 
-- `https://<service>.onrender.com/api/health` returns `{"status":"ok"}`.
+- `/api/health` returns `{"status":"ok"}`.
 - Signed out, `/` redirects to `/sign-in`; `/api/export/inventory.csv` returns 401.
 - **Explore LASTMILE** starts a guest session; Admin redirects to sign-in and exports return 403 for a guest.
-- The administrator can sign in, sees the empty operational workspace and its setup checklist under **Admin**, and Ask Lastmile reports that Gemini is not configured.
+- The administrator can sign in, sees the operational workspace's setup checklist under **Admin**, and Ask Lastmile labels its answers as the deterministic summary while Gemini is disabled.
 - Response headers show the session cookies as `Secure; HttpOnly`.
 
-### Render Free limitations
+### Vercel limits that matter
 
-Measured with the production image limited to 0.1 CPU and 512 MB, the Free plan's allocation:
-
-- Render spins the service down after 15 minutes without traffic, and the next request waits for it to start (Render documents about a minute). The server itself is ready about 25 to 35 seconds after starting. Each restart also clears the in-memory caches and limits.
-- The first page after a start builds the network forecasts and plan: about 35 to 55 seconds. Later pages take 0.5 to 6.5 seconds.
-- A guest scenario preview takes 15 to 60 seconds. The forecast method benchmark takes about 60 to 75 seconds the first time each day per workspace. Large member scenarios are estimated, by scaling the measured runs, to take several minutes (200 paths over 56 days with the allocation comparison: roughly 5 to 15), so the scenario size is capped with `SANDBOX_MAX_PATHS` and `SANDBOX_MAX_HORIZON_DAYS`.
-- These computations run in the request and occupy the single process, so other requests wait while one runs. An HTTP health check would fail during them and Render restarts an instance after 60 seconds of failed checks, which is why the Free plan uses the default TCP check.
-- Memory stayed below 100 MB.
-
-The Free plan suits a public preview. Operational use needs a paid plan with at least 1 CPU, where the same pages take well under a second once warm and a scenario takes a few seconds.
-
-### Vercel (Hobby, Fluid compute)
-
-The same application deploys to Vercel as a Next.js project, with no `vercel.json`. Every request runs as a Vercel Function on the Node.js runtime with 1 vCPU and 2 GB, the size LASTMILE was measured on: the first page on a new instance takes about 6 seconds, warm pages 0.1 to 0.6 seconds, and a scenario run about 3 seconds of CPU.
-
-**Project settings.** Import the GitHub repository (on Hobby it must belong to a personal account, not an organization). Framework preset Next.js, root directory the repository root, default build and install commands. Under Settings, Functions: Fluid compute on (the default for new projects), Function Region **Singapore (`sin1`)** to sit next to Neon's `ap-southeast-1`, and Max Duration **60 seconds**. Node.js 24.x is selected by `engines` in `package.json`.
-
-**Environment variables (Production).** The same values as for Render, except:
-
-| Variable                       | Value                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| `ENABLE_EXPERIMENTAL_COREPACK` | `1`, so the build uses the pinned pnpm 12 from `packageManager`                 |
-| `GUEST_CLIENT_IP_HEADER`       | `x-real-ip` (Vercel overwrites the forwarded headers with the caller's address) |
-| `GUEST_SANDBOX_ENABLED`        | `false` (see below)                                                             |
-| `SANDBOX_MAX_PATHS`            | `50`                                                                            |
-| `SANDBOX_MAX_HORIZON_DAYS`     | `28`                                                                            |
-
-Variables are available at build and run time; only the `NEXT_PUBLIC_FIREBASE_*` values reach the browser bundle, and the build does not connect to the database. Add the `vercel.app` production domain (and any custom domain) to the Firebase authorized domains. Preview deployments get other domains, so sign-in works there only if you add those too.
-
-**Limits that matter.**
-
+- Each function has 1 vCPU and 2 GB, the size LASTMILE was measured on locally: the first page on a new instance takes about 6 seconds, warm pages 0.1 to 0.6 seconds, and a scenario run about 3 seconds of CPU.
 - Hobby includes 4 hours of Active CPU per month, and exceeding a Hobby allotment pauses the feature until 30 days have passed. Scenario runs and the first page on a new instance are the expensive requests.
-- Each function instance has its own memory, so the network caches and every LASTMILE rate limit and time budget apply per instance, not across the deployment. They cannot bound total guest usage, so guest scenario runs are turned off with `GUEST_SANDBOX_ENABLED=false`; guests keep every other page, and members can still run scenarios.
+- Each function instance has its own memory, so the network caches and every LASTMILE rate limit and time budget apply per instance, not across the deployment. They cannot bound total guest usage, so guest scenario runs are turned off with `GUEST_SANDBOX_ENABLED=false`; guests keep every other page, and members can still run bounded scenarios.
 - Hobby allows one WAF rate-limiting rule (per client IP, fixed window of 10 seconds to 10 minutes, counted per region). Use it on dynamic requests, for example: request path does not start with `/_next/`, 120 requests per 60 seconds per IP, action 429. It limits single clients, not distributed traffic.
 - Runtime logs are kept for 1 hour. Hobby is intended for personal, non-commercial use.
 
-### Google Cloud Run
+### Alternatives (tested locally, not deployed)
 
-The same image runs on Cloud Run, with the same variables. There, `FIREBASE_ADMIN_USE_ADC=true` can replace `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`: the Admin SDK then uses the service account, which needs the Firebase Authentication Admin role (`roles/firebaseauth.admin`) in the Firebase project. The application only verifies tokens, creates and revokes session cookies, and looks up users, so no key signing is required. Add the `run.app` domain to the Firebase authorized domains.
+**Render (Docker).** The included `Dockerfile` builds the same application. Create a Web Service with Language Docker, branch `main`, the root `Dockerfile`, an empty Docker command, and an empty health check path on the Free plan (its TCP check). Use the variables above, except `ENABLE_EXPERIMENTAL_COREPACK` (the image uses Corepack itself), and set `SANDBOX_MAX_PATHS=30`. Render passes every variable to the build as a build argument; the Dockerfile declares only the four `NEXT_PUBLIC_FIREBASE_*` arguments, so secrets never reach the image. Do not set `PORT` or `NODE_OPTIONS`: the image listens on Render's `PORT` and sets a connection timeout that CPU-limited instances need.
 
-## Data assumptions and limitations
+Measured with the image limited to 0.1 CPU and 512 MB (Render Free): the server is ready 25 to 35 seconds after starting, plus Render's spin-up of about a minute after 15 idle minutes; the first page takes 35 to 55 seconds and later pages 0.5 to 6.5 seconds; a guest scenario takes 15 to 60 seconds and blocks the instance while it runs; memory stayed below 100 MB. That suits a preview, not operational use.
 
-- The bundled data is simulated, and its figures are labelled in US dollars only so amounts always carry a unit. LASTMILE does not connect to external inventory systems; operational data enters through the forms and imports described above.
-- Policy thresholds, criticality tiers, the security score, and expiry rules are simulated defaults that need operational and pharmaceutical validation.
-- Forecasts choose among simple, transparent methods per series. Each forecast page shows a rolling-origin backtest of past fit, and the method benchmark compares the methods on your data. On the stable simulated network a fixed 90-day mean has lower pooled WAPE than the adaptive selection (held-out networks: 2.50%, 2.46% and 2.30% against 2.65%, 2.61% and 2.43%). The adaptive selection is used because it responds when demand changes and penalizes under-forecasts, which cause stockouts, more than over-forecasts. Day-of-week effects are not modelled, and no future accuracy is claimed.
-- The pessimistic estimate is a normal approximation. The calibration check compares it with a Monte Carlo bootstrap on past data; neither is a calibrated probability.
-- Redistribution uses heuristics, not a proven-optimal solver. The Sandbox allocation comparison shows each strategy's measured outcome, including where a simpler strategy does as well or better. The plan in use typically makes more, smaller transfers, and its transport cost is roughly twice the priority heuristic's; on the simulated network about a third of that cost is safety-stock top-ups made after every shortage is served. Under a network-wide demand surge, allocating from the largest surplus did slightly better in simulation, but adding it as a candidate never changed which plan was chosen, so it was not added.
-- Policy changes apply to the workspace as a whole; there is no per-facility policy.
-- Travel times, transport costs, and supplier lead times are estimates from the records, not live tracking.
-- Briefings are generated on request. There is no background monitoring or scheduled job.
-- Score history is not stored, so score changes over time are not shown.
-- The in-process limit on assistant questions is per server instance.
-- Supply-chain decision support only. LASTMILE does not give clinical advice and collects no patient information.
-- No regulatory, privacy, or pharmaceutical-distribution compliance is claimed. Deployment in a regulated setting needs its own security, operational, and quality validation.
+**Google Cloud Run.** The same image runs on Cloud Run with the same variables. There, `FIREBASE_ADMIN_USE_ADC=true` can replace `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`: the Admin SDK uses the service account, which needs the Firebase Authentication Admin role (`roles/firebaseauth.admin`) in the Firebase project.
+
+## Dataset and provenance
+
+Everything in the exploration workspace and the guest network is **synthetic**. No record describes a real facility, patient, or supplier.
+
+- **Generator.** `src/seed/generate.ts` builds a fictional district network (`src/seed/catalogue.ts`): a district hub, a district hospital, 2 sub-district hospitals, 3 community health centres, and 5 primary health centres, 20 essential medicines, 3 fictional suppliers, routes derived from schematic distances, and 120 days of daily history. It is deterministic for a seed and anchor date (`pnpm db:seed --seed 20260101 --as-of YYYY-MM-DD`; the default seed is `20260101`).
+- **What is generated.** Demand follows each facility's scale with weekday variation and noise; receipts, batches, expiry dates, and balances come from a day-by-day first-expiry-first-out simulation, so every batch balance equals the sum of its ledger movements. Consumption on days when stock ran out is recorded as censored, not as low demand.
+- **Built-in situations** (`src/seed/scenarios.ts`) shape only the records: rising oxytocin demand at Riverbend and Lakeside, a closed flooded road, a stale facility report, near-expiry and expired stock, quarantined stock, a non-interchangeable formulation, a delayed supplier order, a data gap, and a medicine stocked only days ago. The engines find these; nothing in the interface is hard-coded to them.
+- **What is reference-informed.** Medicine names, strengths, and forms are those of common essential medicines; criticality tiers, prices, lead times, and costs are simulated assumptions, labelled in US dollars only so amounts carry a unit.
+- **Evaluation data is kept separate.** The forecast and allocation benchmarks use the same generator on independent seeds (777 and 4242) that no presentation scenario was tuned on, and their results are reported as measured, including where simpler methods do better.
+- **Exploration workspace in production** is evaluated as of its stored reference time (`workspace_setting.reference_at`), shown with every figure as "As of", so a seeded network keeps its meaning without its history being rewritten. The operational workspace always uses the live clock; the database refuses a reference time for it.
+
+## Assumptions and limitations
+
+- **Simulated data.** The bundled and exploration data is synthetic. LASTMILE does not connect to external inventory systems; operational data enters through the forms and imports described above.
+- **Two workspaces.** Operational (real records) and exploration (simulated) are fully separate, enforced by database constraints. There are no per-person training copies. Guests see an in-memory simulated network and never reach either workspace's records.
+- **Policy defaults.** Criticality tiers, safety-stock settings (service-level z-values and minimum cover days per tier), the 28-day forecast horizon, the 90-day history window, the 72-hour staleness limit, expiry buffers, and score weights are configurable operational defaults, not clinical or regulatory standards. They need operational and pharmaceutical validation.
+- **Forecasts.** Methods are chosen per series among simple, transparent candidates. Each forecast page shows a rolling-origin backtest, and the method benchmark compares methods on your data. On the stable simulated network a fixed 90-day mean has lower pooled WAPE than the adaptive selection (held-out networks: 2.50%, 2.46% and 2.30% against 2.65%, 2.61% and 2.43%). The adaptive selection is used because it responds when demand changes and penalizes under-forecasts, which cause stockouts, more than over-forecasts. Day-of-week effects are not modelled, and no future accuracy is claimed. Fewer than 7 observed days gives no forecast at all.
+- **Uncertainty.** The pessimistic estimate is a normal approximation. The calibration check compares it with a Monte Carlo bootstrap on past data; neither is a calibrated probability.
+- **Supply assumptions.** Confirmed orders and approved transfers count as incoming supply; delayed, overdue, requested, and proposed supply does not. Supplier lead times, travel times, transport costs, and route availability are estimates from the records, not live tracking. A transfer is feasible only if it arrives within the horizon, respects cold chain, leaves the donor its safety stock, and can be used before expiry.
+- **Redistribution.** Heuristics, not a proven-optimal solver. The Sandbox allocation comparison shows each strategy's measured outcome, including where a simpler strategy does as well or better. The plan in use typically makes more, smaller transfers, and its transport cost is roughly twice the priority heuristic's; on the simulated network about a third of that cost is safety-stock top-ups made after every shortage is served. Under a network-wide demand surge, allocating from the largest surplus did slightly better in simulation, but adding it as a candidate never changed which plan was chosen, so it was not added.
+- **Human approval.** LASTMILE recommends; people decide. Every transfer and order needs an authorized person, and the submitter of a transfer or requester of an order cannot approve or confirm it.
+- **Costs** are simulated assumptions in the exploration data; in the operational workspace unknown costs are shown as unavailable, never as zero.
+- **Ask Lastmile and Gemini.** Live Gemini generation has not succeeded yet: the configured model (`gemini-3.8-flash`) is listed as supporting generation, but the latest single verification request returned `UNAVAILABLE`. Production therefore runs with `GEMINI_ENABLED=false`, and Ask Lastmile answers with its deterministic summary, labelled as such, from the same read-only tools. Guests never reach Gemini.
+- **Guest scenarios.** On the Vercel Hobby deployment guests cannot run Sandbox scenarios (`GUEST_SANDBOX_ENABLED=false`), because in-memory limits cannot bound usage across serverless instances. Signed-in members can run scenarios within `SANDBOX_MAX_PATHS` and `SANDBOX_MAX_HORIZON_DAYS`.
+- **Rate limits** on guest sessions, guest scenarios, and assistant questions are held in memory per server instance. Access requests are limited in the database (3 per person per day). A public deployment should add edge rate limiting.
+- **Free-tier hosting.** Vercel Hobby's monthly CPU allotment and per-instance memory, and Neon's free compute, bound what the live demonstration can serve.
+- **No background jobs.** Briefings and analytics are computed on request; there is no scheduled monitoring. Score history is not stored.
+- **Policy scope.** Policy changes apply to the workspace as a whole; there is no per-facility policy.
+- **Not clinical software.** Supply-chain decision support only. LASTMILE gives no clinical advice, collects no patient information, and has not been clinically validated. No regulatory, privacy, or pharmaceutical-distribution compliance is claimed; deployment in a regulated setting needs its own security, operational, and quality validation.
