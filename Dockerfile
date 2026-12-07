@@ -17,6 +17,9 @@ RUN pnpm build && pnpm prune --prod
 FROM node:24-alpine AS run
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000
+# On CPU-limited hosts (Render Free: 0.1 CPU) Node's 250 ms per-address connect timer can expire
+# before a starved process finishes connecting, failing database connections. Allow 2.5 s.
+ENV NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2500
 RUN addgroup -S lastmile && adduser -S lastmile -G lastmile
 COPY --from=build --chown=lastmile:lastmile /app/package.json ./
 COPY --from=build --chown=lastmile:lastmile /app/node_modules ./node_modules
