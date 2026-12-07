@@ -139,6 +139,8 @@ Environment variables (see `.env.example`):
 | `GEMINI_API_KEY`, `GEMINI_MODEL`                                         | Optional     | Server-only Gemini configuration; no default model                         |
 | `GEMINI_ENABLED`                                                         | Optional     | `false` turns Gemini off even when it is configured                        |
 | `GUEST_ACCESS_ENABLED`, `GUEST_SESSION_SECRET`                           | Optional     | Turn on guest exploration; the secret (32+ characters) signs guest cookies |
+| `GUEST_CLIENT_IP_HEADER`                                                 | Optional     | Trusted single-address client header for per-address guest limits          |
+| `SANDBOX_MAX_PATHS`, `SANDBOX_MAX_HORIZON_DAYS`                          | Optional     | Lower the scenario size limits (200 paths, 56 days) on small servers       |
 
 The application refuses mixed configurations: the emulator works only with a `demo-` project id, and a real project id refuses emulator hosts.
 
@@ -199,10 +201,11 @@ With `GUEST_ACCESS_ENABLED=true` and a `GUEST_SESSION_SECRET` of at least 32 ran
 - A guest session is a signed, HTTP-only cookie with a random id that expires after two hours. There is no account, membership, or database row for a guest.
 - Guests see a simulated network built in memory from the seed. They never write to the database. Pages that list transfers and orders run read-only queries for the `guest` workspace, which the database's workspace constraints keep permanently empty, so guests cannot see operational or exploration records and no guest can affect another. Guest pages therefore still need the database to be reachable.
 - Guests can use Pulse, Briefing, Network, Foresight, Rescue, Lifeline and Source recommendations, facility scores, and Ask Lastmile with the built-in summary only (never Gemini).
-- Guest Sandbox runs are unsaved previews limited to 20 demand paths and 28 days, 5 runs per guest per 10 minutes and 6 per minute across all guests. A preview takes about 3 seconds of one vCPU and delays other requests on the same instance while it runs, which is why the shared limit is low. New guest sessions are limited to 10 per client address per hour.
+- Guest Sandbox runs are unsaved previews limited to 20 demand paths and 28 days, 5 runs per guest per 10 minutes and 6 per minute across all guests. A run occupies the server process while it computes, so guest runs are also limited by their measured duration: once they have used 20% of the last 10 minutes, new guest runs are refused until time frees up. This adapts to the host: about 3 seconds per run on one vCPU, but 15 to 60 seconds on a 0.1 CPU instance, where only a few guest runs fit in 10 minutes.
+- New guest sessions are limited to 120 per server instance per hour. A per-address limit (10 per hour) applies only when `GUEST_CLIENT_IP_HEADER` names a header your platform sets and overwrites with the caller's single address. Forwarded headers such as `X-Forwarded-For` can contain client-supplied values, so they are not trusted by default.
 - Admin, Data, Members, exports, saved runs, and every server action require a member session; guests are refused.
 
-These limits are held in memory per server instance, so they reset on restart and each instance counts separately. A public deployment should add edge protection (for example Cloud Armor rate limiting in front of the service).
+These limits are held in memory per server instance, so they reset on restart and each instance counts separately. A public deployment should add edge protection, such as rate limiting at a CDN or load balancer in front of the service.
 
 **Exploration options.** There are two persistent workspaces, operational and exploration, plus the in-memory guest network:
 
@@ -274,21 +277,104 @@ pnpm start
 
 A `Dockerfile` is included. `NEXT_PUBLIC_*` values are compiled into the browser bundle, so pass them as build arguments. Server secrets are runtime environment variables only. Back up the target database, then run `pnpm db:migrate` against it before starting a new version. Migrations are applied in order from `drizzle/` and are never run automatically by the application.
 
-## Deployment (Cloud Run and Neon)
+## Deployment (Render and Neon)
 
-The image listens on `PORT` (Cloud Run sets it) on every interface. `GET /api/health` reports only that the server is up and does not touch the database, so it suits a startup or liveness probe.
+LASTMILE deploys as one Docker web service (the full Next.js application) on Render, with PostgreSQL on Neon and the existing Firebase project. The image listens on `PORT` (Render sets it, default `10000`) on `0.0.0.0`. `GET /api/health` reports only that the server process is up and does not touch the database.
 
-**Build-time (public, compiled into the browser bundle):** `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`. Leave `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` empty.
+### 1. Neon database
 
-**Runtime secrets (Secret Manager):** `DATABASE_URL`, `GUEST_SESSION_SECRET` (if guests are enabled), `GEMINI_API_KEY` (if Gemini is enabled), and `FIREBASE_PRIVATE_KEY` unless the service identity is used.
+1. Create a Neon project and keep two connection strings for the same branch and database: the **direct** one, and the **pooled** one (its host contains `-pooler`).
+2. Initialise the empty database with the committed migrations only, from your workstation, with `DATABASE_URL` set to the direct string for that one command (it is not stored anywhere):
 
-**Runtime settings (plain):** `GEMINI_MODEL`, `GUEST_ACCESS_ENABLED`, `FIREBASE_ADMIN_USE_ADC=true` or `FIREBASE_CLIENT_EMAIL`. Do not set `FIREBASE_AUTH_EMULATOR_HOST` or `LASTMILE_SECURE_COOKIES`; cookies are Secure by default.
+   ```bash
+   DATABASE_URL='<direct connection string>' pnpm db:migrate
+   ```
 
-**Firebase Admin without a key.** With `FIREBASE_ADMIN_USE_ADC=true`, the Admin SDK uses the Cloud Run service account. Grant that account the Firebase Authentication Admin role (`roles/firebaseauth.admin`) in the Firebase project. The application only verifies tokens, creates and revokes session cookies, and looks up users, so it needs no key signing.
+   Do not run `pnpm db:seed` against it, and do not restore local backups or copy local users into it. The operational workspace starts empty and is set up in the application. Guests use the in-memory simulated network and need no seed.
 
-**Database.** Use a fresh Neon database initialised only by `pnpm db:migrate`, and do not seed the operational workspace. Run migrations from a workstation against Neon's direct (non-pooled) connection string; the service can use the pooled string. Both need `sslmode=require`. The application uses only transaction-scoped advisory locks, so Neon's transaction-mode pooler is compatible. Each instance opens at most 10 connections. Then bootstrap the first administrator with `pnpm admin:bootstrap` as described above. Neon's point-in-time restore covers recovery; take a branch or dump before each migration.
+3. Use the **pooled** string for the service. Change `sslmode=require` to `sslmode=verify-full`: the `pg` driver already treats `require` as full verification and warns that this will change, so `verify-full` keeps today's behaviour. The application uses only transaction-scoped advisory locks and `SET LOCAL`, which Neon's transaction-mode pooler supports, and each instance opens at most 10 connections.
 
-**Firebase.** Add the service's `run.app` domain (and any custom domain) to the Firebase project's authorized domains.
+Before every later migration, create a Neon branch (or a dump) as a restore point, run `pnpm db:migrate` with the direct string, then deploy the new version. The image does not contain the migration tooling, and the application never migrates on its own.
+
+### 2. Render web service
+
+Create a **Web Service** from the GitHub repository with:
+
+| Setting           | Value                                                                    |
+| ----------------- | ------------------------------------------------------------------------ |
+| Language          | Docker                                                                   |
+| Branch            | `main`                                                                   |
+| Dockerfile path   | `./Dockerfile` (repository root)                                         |
+| Docker command    | empty (the image's `CMD` is used)                                        |
+| Health check path | empty on the Free plan (TCP check); `/api/health` on a paid plan         |
+| Auto-deploy       | your choice; migrations must be applied before a version that needs them |
+
+Render passes every environment variable to the Docker build as a build argument as well as to the running service. The Dockerfile declares only the four `NEXT_PUBLIC_FIREBASE_*` build arguments, so other values, including secrets, never reach the build or the image. Do not use Render secret files for this service.
+
+### 3. Environment variables
+
+| Variable                                  | Value                                                         | Secret |
+| ----------------------------------------- | ------------------------------------------------------------- | ------ |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`         | Firebase project id (used at build time)                      | No     |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`            | Firebase web API key (public; used at build time)             | No     |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`        | `<project-id>.firebaseapp.com`                                | No     |
+| `NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST` | leave unset or empty                                          | No     |
+| `DATABASE_URL`                            | Neon **pooled** string with `sslmode=verify-full`             | Yes    |
+| `FIREBASE_CLIENT_EMAIL`                   | service account client email                                  | Yes    |
+| `FIREBASE_PRIVATE_KEY`                    | service account private key (multi-line or with `\n` escapes) | Yes    |
+| `FIREBASE_ADMIN_USE_ADC`                  | `false` (Render has no Google service identity)               | No     |
+| `GUEST_ACCESS_ENABLED`                    | `true` to offer guest exploration                             | No     |
+| `GUEST_SESSION_SECRET`                    | at least 32 random characters                                 | Yes    |
+| `GEMINI_ENABLED`                          | `false` until Gemini has been verified live                   | No     |
+| `SANDBOX_MAX_PATHS`                       | `30` on the Free plan; unset on larger plans                  | No     |
+| `SANDBOX_MAX_HORIZON_DAYS`                | `28` on the Free plan; unset on larger plans                  | No     |
+
+Do not set `FIREBASE_AUTH_EMULATOR_HOST`, `LASTMILE_SECURE_COOKIES`, `PORT`, or `NODE_OPTIONS` (the image sets a connection setting in `NODE_OPTIONS` that CPU-limited instances need). Leave `GUEST_CLIENT_IP_HEADER` unset unless you have confirmed which header your platform overwrites with the caller's address. `GEMINI_API_KEY` and `GEMINI_MODEL` are added only when Gemini is enabled. The `NEXT_PUBLIC_*` values are compiled in at build time, so changing them needs a new deploy.
+
+Generate the guest secret without displaying it, for example by copying it straight to the clipboard and pasting it into Render:
+
+```bash
+node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64url'))" | clip      # Windows
+node -e "process.stdout.write(require('crypto').randomBytes(48).toString('base64url'))" | pbcopy    # macOS
+```
+
+### 4. Firebase
+
+Add the service's `onrender.com` domain (and any custom domain) under Authentication, Settings, **Authorized domains** in the Firebase project. Sign-in uses popups through the project's `firebaseapp.com` auth domain, so nothing else changes.
+
+### 5. First administrator
+
+Sign up in the deployed application with the administrator's email and verify it. Then, from your workstation with the real Firebase Admin credentials in your local `.env`, run the bootstrap once with `DATABASE_URL` set to the Neon direct string for that command only:
+
+```bash
+DATABASE_URL='<direct connection string>' pnpm admin:bootstrap --email you@example.org --workspace operational
+```
+
+It refuses once the workspace has a network administrator. Everyone else is invited from **Members**.
+
+### 6. Verification after deploy
+
+- `https://<service>.onrender.com/api/health` returns `{"status":"ok"}`.
+- Signed out, `/` redirects to `/sign-in`; `/api/export/inventory.csv` returns 401.
+- **Explore LASTMILE** starts a guest session; Admin redirects to sign-in and exports return 403 for a guest.
+- The administrator can sign in, sees the empty operational workspace and its setup checklist under **Admin**, and Ask Lastmile reports that Gemini is not configured.
+- Response headers show the session cookies as `Secure; HttpOnly`.
+
+### Render Free limitations
+
+Measured with the production image limited to 0.1 CPU and 512 MB, the Free plan's allocation:
+
+- Render spins the service down after 15 minutes without traffic, and the next request waits for it to start (Render documents about a minute). The server itself is ready about 25 to 35 seconds after starting. Each restart also clears the in-memory caches and limits.
+- The first page after a start builds the network forecasts and plan: about 35 to 55 seconds. Later pages take 0.5 to 6.5 seconds.
+- A guest scenario preview takes 15 to 60 seconds. The forecast method benchmark takes about 60 to 75 seconds the first time each day per workspace. Large member scenarios are estimated, by scaling the measured runs, to take several minutes (200 paths over 56 days with the allocation comparison: roughly 5 to 15), so the scenario size is capped with `SANDBOX_MAX_PATHS` and `SANDBOX_MAX_HORIZON_DAYS`.
+- These computations run in the request and occupy the single process, so other requests wait while one runs. An HTTP health check would fail during them and Render restarts an instance after 60 seconds of failed checks, which is why the Free plan uses the default TCP check.
+- Memory stayed below 100 MB.
+
+The Free plan suits a public preview. Operational use needs a paid plan with at least 1 CPU, where the same pages take well under a second once warm and a scenario takes a few seconds.
+
+### Google Cloud Run
+
+The same image runs on Cloud Run, with the same variables. There, `FIREBASE_ADMIN_USE_ADC=true` can replace `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`: the Admin SDK then uses the service account, which needs the Firebase Authentication Admin role (`roles/firebaseauth.admin`) in the Firebase project. The application only verifies tokens, creates and revokes session cookies, and looks up users, so no key signing is required. Add the `run.app` domain to the Firebase authorized domains.
 
 ## Data assumptions and limitations
 
