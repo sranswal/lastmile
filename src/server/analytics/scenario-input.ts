@@ -59,6 +59,25 @@ const EVENT_TYPES = [
 type Get = (k: string) => string | null;
 
 /**
+ * Scenario size limits for this deployment. SANDBOX_MAX_PATHS and SANDBOX_MAX_HORIZON_DAYS can
+ * lower the built-in limits on small servers (a run blocks the server while it computes); they
+ * never raise them, and invalid values are ignored.
+ */
+export function deploymentScenarioLimits(env: Record<string, string | undefined> = process.env) {
+  const lower = (raw: string | undefined, max: number, min: number) => {
+    const n = Number(raw);
+    return raw && Number.isInteger(n) && n >= min && n < max ? n : max;
+  };
+  const maxPaths = lower(env.SANDBOX_MAX_PATHS, SCENARIO_LIMITS.maxPaths, 1);
+  const maxHorizonDays = lower(env.SANDBOX_MAX_HORIZON_DAYS, SCENARIO_LIMITS.maxHorizonDays, 7);
+  return {
+    maxPaths,
+    maxHorizonDays,
+    lowered: maxPaths < SCENARIO_LIMITS.maxPaths || maxHorizonDays < SCENARIO_LIMITS.maxHorizonDays,
+  };
+}
+
+/**
  * Builds a scenario from form fields: a preset id, a saved scenario (JSON), or up to three custom
  * event rows. Returns null when the input is not a valid scenario.
  */
@@ -109,5 +128,10 @@ export function scenarioFromForm(get: Get): Scenario | null {
     seed: n("seed", base.seed, 1),
     compareAllocation: get("compareAllocation") === "on" || base.compareAllocation === true,
   });
-  return parsed.success ? (parsed.data as Scenario) : null;
+  if (!parsed.success) return null;
+  const limits = deploymentScenarioLimits();
+  const scenario = parsed.data as Scenario;
+  scenario.paths = Math.min(scenario.paths, limits.maxPaths);
+  scenario.horizonDays = Math.min(scenario.horizonDays, limits.maxHorizonDays);
+  return scenario;
 }

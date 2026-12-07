@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { runCustomScenarioAction, runScenarioAction } from "@/app/actions/sandbox";
 import { getSnapshot } from "@/server/analytics/load";
@@ -5,6 +6,8 @@ import { DataStateTag } from "@/components/ui/data-state-tag";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { PRESETS } from "@/server/analytics/sandbox-presets";
+import { deploymentScenarioLimits } from "@/server/analytics/scenario-input";
+import { RunButton } from "@/components/sandbox/run-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Sandbox" };
@@ -16,6 +19,7 @@ export default async function SandboxPage({
 }) {
   const { error } = await searchParams;
   const actor = await requireActor();
+  const limits = deploymentScenarioLimits();
   const runs = await getPool().query<{
     id: string;
     seq: number;
@@ -75,7 +79,7 @@ export default async function SandboxPage({
             </Link>
           </p>
         ) : (
-          <form
+          <Form
             action={actor.guest ? "/sandbox/preview" : runCustomScenarioAction}
             aria-label="Custom scenario"
             className="space-y-3 rounded-panel border border-line bg-surface p-4 text-sm"
@@ -176,18 +180,13 @@ export default async function SandboxPage({
                 <input type="checkbox" name="compareAllocation" className="size-4" />
                 Also compare allocation strategies (slower)
               </label>
-              <button
-                type="submit"
-                className="rounded-control bg-forest-900 px-4 py-2 font-semibold text-white hover:bg-forest-800"
-              >
-                Run scenario
-              </button>
+              <RunButton label="Run scenario" />
             </div>
             <p className="text-xs text-slate-600">
               Supplier events apply to the chosen medicine; route closures to the chosen facility.
               At least one event is required.
             </p>
-          </form>
+          </Form>
         )}
       </section>
       {presets.length > 0 ? (
@@ -201,9 +200,15 @@ export default async function SandboxPage({
             strategy is played forward over seeded demand paths. Using the same seed on the same
             records gives the same result.
           </p>
+          {limits.lowered ? (
+            <p className="mb-3 rounded-control border border-line bg-ivory p-2 text-xs text-slate-600">
+              This deployment runs scenarios with at most {limits.maxPaths} demand paths and{" "}
+              {limits.maxHorizonDays} days, because a run occupies the server while it computes.
+            </p>
+          ) : null}
           <div className="grid gap-3 md:grid-cols-2">
             {presets.map((p) => (
-              <form
+              <Form
                 key={p.id}
                 action={actor.guest ? "/sandbox/preview" : runScenarioAction}
                 className="rounded-panel border border-line bg-surface p-4"
@@ -248,14 +253,9 @@ export default async function SandboxPage({
                     <input type="checkbox" name="compareAllocation" className="size-4" />
                     Also compare allocation strategies (slower)
                   </label>
-                  <button
-                    type="submit"
-                    className="rounded-control bg-forest-900 px-4 py-2 font-semibold text-white hover:bg-forest-800"
-                  >
-                    Run
-                  </button>
+                  <RunButton label="Run" />
                 </div>
-              </form>
+              </Form>
             ))}
           </div>
         </section>
