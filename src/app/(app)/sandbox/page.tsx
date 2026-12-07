@@ -3,6 +3,7 @@ import Link from "next/link";
 import { runCustomScenarioAction, runScenarioAction } from "@/app/actions/sandbox";
 import { getSnapshot } from "@/server/analytics/load";
 import { DataStateTag } from "@/components/ui/data-state-tag";
+import { guestScenariosEnabled } from "@/server/auth/guest";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { PRESETS } from "@/server/analytics/sandbox-presets";
@@ -20,6 +21,7 @@ export default async function SandboxPage({
   const { error } = await searchParams;
   const actor = await requireActor();
   const limits = deploymentScenarioLimits();
+  const guestRunsOff = actor.guest === true && !guestScenariosEnabled();
   const runs = await getPool().query<{
     id: string;
     seq: number;
@@ -33,7 +35,7 @@ export default async function SandboxPage({
   );
   const snapshot = await getSnapshot();
   // The presets name simulated facilities and medicines, so they apply only to that workspace.
-  const presets = actor.workspace !== "operational" ? PRESETS : [];
+  const presets = actor.workspace !== "operational" && !guestRunsOff ? PRESETS : [];
   const EVENT_OPTIONS = [
     ["none", "No event"],
     ["demand_surge", "Demand surge (value: multiplier, e.g. 2)"],
@@ -77,6 +79,12 @@ export default async function SandboxPage({
             <Link className="underline" href="/admin">
               Complete network setup
             </Link>
+          </p>
+        ) : guestRunsOff ? (
+          <p className="rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
+            Scenario runs are available to signed-in members on this deployment. As a guest you can
+            explore forecasts, transfer plans, expiry rescue, and procurement for the simulated
+            network.
           </p>
         ) : (
           <Form

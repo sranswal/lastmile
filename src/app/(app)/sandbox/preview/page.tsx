@@ -3,6 +3,7 @@ import { SandboxResultView } from "@/components/sandbox/result-view";
 import { runSandbox } from "@/server/analytics/sandbox";
 import { scenarioFromForm } from "@/server/analytics/scenario-input";
 import { getSettings, getSnapshot } from "@/server/analytics/load";
+import { guestScenariosEnabled } from "@/server/auth/guest";
 import { requireActor } from "@/server/auth/session";
 import { allow, GUEST_LIMITS, measured, withinBudget } from "@/server/rate-limit";
 
@@ -31,6 +32,8 @@ export default async function PreviewPage({
   );
   if (!scenario) return message("That scenario is not valid. Check its settings and try again.");
   if (actor.guest) {
+    if (!guestScenariosEnabled())
+      return message("Scenario runs are available to signed-in members on this deployment.");
     scenario.paths = Math.min(scenario.paths, GUEST_LIMITS.maxPaths);
     scenario.horizonDays = Math.min(scenario.horizonDays, GUEST_LIMITS.maxHorizonDays);
     if (

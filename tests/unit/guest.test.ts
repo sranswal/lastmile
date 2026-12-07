@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   GUEST_WORKSPACE,
   guestActor,
+  guestScenariosEnabled,
   issueGuestToken,
   verifyGuestToken,
 } from "../../src/server/auth/guest";
@@ -60,5 +61,22 @@ describe("guest workload limits", () => {
     expect(withinBudget("t:time", 0.2, window, t + 180_000)).toBe(false);
     // Runs older than the window stop counting.
     expect(withinBudget("t:time", 0.2, window, t + 600_001)).toBe(true);
+  });
+});
+
+describe("guest scenario switch", () => {
+  it("is on unless GUEST_SANDBOX_ENABLED is false", () => {
+    const saved = process.env.GUEST_SANDBOX_ENABLED;
+    try {
+      delete process.env.GUEST_SANDBOX_ENABLED;
+      expect(guestScenariosEnabled()).toBe(true);
+      process.env.GUEST_SANDBOX_ENABLED = "true";
+      expect(guestScenariosEnabled()).toBe(true);
+      process.env.GUEST_SANDBOX_ENABLED = "false";
+      expect(guestScenariosEnabled()).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.GUEST_SANDBOX_ENABLED;
+      else process.env.GUEST_SANDBOX_ENABLED = saved;
+    }
   });
 });

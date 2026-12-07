@@ -22,6 +22,13 @@ export function guestSecret(): string | null {
 
 export const guestAccessEnabled = () => guestSecret() !== null;
 
+/**
+ * Whether guests may run unsaved Sandbox scenarios. GUEST_SANDBOX_ENABLED=false turns them off on
+ * deployments where guest limits cannot be enforced globally (for example serverless functions,
+ * whose in-memory limits are per instance). Guests still see every other part of LASTMILE.
+ */
+export const guestScenariosEnabled = () => process.env.GUEST_SANDBOX_ENABLED !== "false";
+
 const sign = (payload: string, secret: string) =>
   createHmac("sha256", secret).update(payload).digest("base64url");
 
