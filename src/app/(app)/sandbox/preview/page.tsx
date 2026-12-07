@@ -4,7 +4,7 @@ import { runSandbox } from "@/server/analytics/sandbox";
 import { scenarioFromForm } from "@/server/analytics/scenario-input";
 import { getSettings, getSnapshot } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
-import { allow, GUEST_LIMITS } from "@/server/rate-limit";
+import { allow, GUEST_LIMITS, measured, withinBudget } from "@/server/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Scenario preview" };
@@ -34,13 +34,25 @@ export default async function PreviewPage({
     scenario.paths = Math.min(scenario.paths, GUEST_LIMITS.maxPaths);
     scenario.horizonDays = Math.min(scenario.horizonDays, GUEST_LIMITS.maxHorizonDays);
     if (
+      !withinBudget(
+        "guest-sim:time",
+        GUEST_LIMITS.scenarioTimeShare,
+        GUEST_LIMITS.scenarioBudgetWindowMs,
+      )
+    )
+      return message(
+        "This server is busy with other guest scenarios. Try again in a few minutes; the rest of LASTMILE remains available.",
+      );
+    if (
       !allow(`guest-sim:${actor.userId}`, GUEST_LIMITS.scenariosPer10Min, 600_000) ||
       !allow("guest-sim:all", GUEST_LIMITS.scenariosPerMinuteAllGuests, 60_000)
     )
       return message("Scenario runs are limited for guest sessions. Try again in a few minutes.");
   }
   const snapshot = await getSnapshot();
-  const result = runSandbox(snapshot.records, scenario, snapshot.policy);
+  const result = measured(actor.guest ? "guest-sim:time" : null, () =>
+    runSandbox(snapshot.records, scenario, snapshot.policy),
+  );
   const { currency } = await getSettings();
   return (
     <SandboxResultView

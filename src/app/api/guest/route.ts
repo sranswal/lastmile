@@ -7,6 +7,19 @@ export const dynamic = "force-dynamic";
 
 const back = (location: string) => new Response(null, { status: 303, headers: { location } });
 
+/**
+ * The caller's address, only from a header the operator has confirmed their platform sets and
+ * overwrites (GUEST_CLIENT_IP_HEADER, for example a CDN's single-address client header). Other
+ * forwarded headers can be supplied by the client, so without this setting no address is used and
+ * only the instance-wide limit applies.
+ */
+function clientAddress(h: { get(name: string): string | null }): string | null {
+  const name = process.env.GUEST_CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (!name) return null;
+  const value = h.get(name)?.trim() ?? "";
+  return /^[0-9A-Fa-f:.]{2,45}$/.test(value) ? value : null;
+}
+
 /** Starts a guest exploration session (form POST from the sign-in page). */
 export async function POST() {
   try {
@@ -16,10 +29,11 @@ export async function POST() {
   }
   const secret = guestSecret();
   if (!secret) return back("/sign-in?guest=unavailable");
-  const h = await headers();
-  // Earlier X-Forwarded-For entries are client-supplied; Cloud Run appends the caller's address last.
-  const address = (h.get("x-forwarded-for") ?? "").split(",").at(-1)!.trim() || "local";
-  if (!allow(`guest-session:${address}`, GUEST_LIMITS.sessionsPerHour, 3_600_000))
+  const address = clientAddress(await headers());
+  if (
+    !allow("guest-session:all", GUEST_LIMITS.sessionsPerHourAllAddresses, 3_600_000) ||
+    (address && !allow(`guest-session:${address}`, GUEST_LIMITS.sessionsPerHour, 3_600_000))
+  )
     return back("/sign-in?guest=busy");
   const store = await cookies();
   // A guest session never coexists with a member session in the same browser.
