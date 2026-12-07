@@ -112,7 +112,7 @@ Next.js 16, React 19, TypeScript 5.9, Tailwind CSS 4, PostgreSQL 17 (any standar
 
 ## Prerequisites
 
-- Node.js 22 or later (developed on Node.js 24) and pnpm 12
+- Node.js 22 or 24 (developed on Node.js 24) and pnpm 12
 - PostgreSQL: Docker (for the included `docker-compose.yml`) or any PostgreSQL 17 database
 - For local sign-in and browser tests: the Firebase Auth Emulator, installed with the project as the `firebase-tools` dev dependency. The Firebase CLI documents its own runtime requirements.
 
@@ -141,6 +141,7 @@ Environment variables (see `.env.example`):
 | `GUEST_ACCESS_ENABLED`, `GUEST_SESSION_SECRET`                           | Optional     | Turn on guest exploration; the secret (32+ characters) signs guest cookies |
 | `GUEST_CLIENT_IP_HEADER`                                                 | Optional     | Trusted single-address client header for per-address guest limits          |
 | `SANDBOX_MAX_PATHS`, `SANDBOX_MAX_HORIZON_DAYS`                          | Optional     | Lower the scenario size limits (200 paths, 56 days) on small servers       |
+| `GUEST_SANDBOX_ENABLED`                                                  | Optional     | `false` stops guests running scenarios (members still can)                 |
 
 The application refuses mixed configurations: the emulator works only with a `demo-` project id, and a real project id refuses emulator hosts.
 
@@ -371,6 +372,31 @@ Measured with the production image limited to 0.1 CPU and 512 MB, the Free plan'
 - Memory stayed below 100 MB.
 
 The Free plan suits a public preview. Operational use needs a paid plan with at least 1 CPU, where the same pages take well under a second once warm and a scenario takes a few seconds.
+
+### Vercel (Hobby, Fluid compute)
+
+The same application deploys to Vercel as a Next.js project, with no `vercel.json`. Every request runs as a Vercel Function on the Node.js runtime with 1 vCPU and 2 GB, the size LASTMILE was measured on: the first page on a new instance takes about 6 seconds, warm pages 0.1 to 0.6 seconds, and a scenario run about 3 seconds of CPU.
+
+**Project settings.** Import the GitHub repository (on Hobby it must belong to a personal account, not an organization). Framework preset Next.js, root directory the repository root, default build and install commands. Under Settings, Functions: Fluid compute on (the default for new projects), Function Region **Singapore (`sin1`)** to sit next to Neon's `ap-southeast-1`, and Max Duration **60 seconds**. Node.js 24.x is selected by `engines` in `package.json`.
+
+**Environment variables (Production).** The same values as for Render, except:
+
+| Variable                       | Value                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `ENABLE_EXPERIMENTAL_COREPACK` | `1`, so the build uses the pinned pnpm 12 from `packageManager`                 |
+| `GUEST_CLIENT_IP_HEADER`       | `x-real-ip` (Vercel overwrites the forwarded headers with the caller's address) |
+| `GUEST_SANDBOX_ENABLED`        | `false` (see below)                                                             |
+| `SANDBOX_MAX_PATHS`            | `50`                                                                            |
+| `SANDBOX_MAX_HORIZON_DAYS`     | `28`                                                                            |
+
+Variables are available at build and run time; only the `NEXT_PUBLIC_FIREBASE_*` values reach the browser bundle, and the build does not connect to the database. Add the `vercel.app` production domain (and any custom domain) to the Firebase authorized domains. Preview deployments get other domains, so sign-in works there only if you add those too.
+
+**Limits that matter.**
+
+- Hobby includes 4 hours of Active CPU per month, and exceeding a Hobby allotment pauses the feature until 30 days have passed. Scenario runs and the first page on a new instance are the expensive requests.
+- Each function instance has its own memory, so the network caches and every LASTMILE rate limit and time budget apply per instance, not across the deployment. They cannot bound total guest usage, so guest scenario runs are turned off with `GUEST_SANDBOX_ENABLED=false`; guests keep every other page, and members can still run scenarios.
+- Hobby allows one WAF rate-limiting rule (per client IP, fixed window of 10 seconds to 10 minutes, counted per region). Use it on dynamic requests, for example: request path does not start with `/_next/`, 120 requests per 60 seconds per IP, action 429. It limits single clients, not distributed traffic.
+- Runtime logs are kept for 1 hour. Hobby is intended for personal, non-commercial use.
 
 ### Google Cloud Run
 
