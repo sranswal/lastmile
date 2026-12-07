@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand/brand-mark";
 import Link from "next/link";
 import { MobileNav } from "./mobile-nav";
 import { NavLinks } from "./nav-links";
@@ -18,8 +19,11 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
       />
       <aside className="no-print hidden flex-col bg-forest-900 text-white md:sticky md:top-0 md:flex md:h-dvh">
         <div className="flex flex-col px-5 py-5">
-          <span className="font-display text-xl font-extrabold tracking-wide">
-            LAST<span className="text-mint-500">MILE</span>
+          <span className="flex items-center gap-2 font-display text-xl font-extrabold tracking-wide">
+            <BrandMark variant="dark" size={28} />
+            <span>
+              LAST<span className="text-mint-500">MILE</span>
+            </span>
           </span>
           <span className="text-xs text-forest-100/80">Predictive Medicine Security Network</span>
         </div>

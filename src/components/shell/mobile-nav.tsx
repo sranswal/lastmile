@@ -1,4 +1,5 @@
 "use client";
+import { BrandMark } from "@/components/brand/brand-mark";
 import { Menu, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -31,8 +32,9 @@ export function MobileNav({
 
   return (
     <div className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-forest-900 px-4 py-2.5 text-white md:hidden">
-      <span className="font-display text-lg font-extrabold tracking-wide">
-        LAST<span className="text-mint-500">MILE</span>
+      <span className="flex items-center gap-2 font-display text-lg font-extrabold tracking-wide">
+        <BrandMark variant="dark" size={24} />
+        LAST<span className="-ml-2 text-mint-500">MILE</span>
         {current ? (
           <span className="ml-2 text-sm font-semibold text-forest-100">{current}</span>
         ) : null}
@@ -61,8 +63,11 @@ export function MobileNav({
       >
         <div className="flex h-full flex-col">
           <div className="flex items-center justify-between px-4 py-3">
-            <span className="font-display text-lg font-extrabold tracking-wide">
-              LAST<span className="text-mint-500">MILE</span>
+            <span className="flex items-center gap-2 font-display text-lg font-extrabold tracking-wide">
+              <BrandMark variant="dark" size={24} />
+              <span>
+                LAST<span className="text-mint-500">MILE</span>
+              </span>
             </span>
             <button
               type="button"

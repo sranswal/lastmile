@@ -21,13 +21,13 @@ export function DecisionForm({
     decideAccessRequestAction,
     { ok: false, message: "" },
   );
+  const id = useId();
   if (state.ok)
     return (
       <p role="status" className="text-sm text-healthy">
         {state.message}
       </p>
     );
-  const id = useId();
   const suggested = roles.some((r) => r.value === requestedRole) ? requestedRole : "";
   return (
     <form action={action} className="flex flex-wrap items-end gap-2 text-sm">

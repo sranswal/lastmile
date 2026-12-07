@@ -1,3 +1,4 @@
+import { BrandMark } from "@/components/brand/brand-mark";
 import { CalendarClock, Route, ShieldCheck, TrendingDown } from "lucide-react";
 
 const POINTS = [
@@ -26,14 +27,17 @@ export function AuthFrame({ title, children }: { title: string; children: React.
   return (
     <main
       id="main"
-      className="min-h-dvh bg-ivory lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+      className="flex min-h-dvh flex-col bg-ivory lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
     >
       <section
         aria-label="About LASTMILE"
         className="order-2 bg-forest-900 px-6 py-8 text-white lg:order-1 lg:flex lg:flex-col lg:justify-center lg:px-14"
       >
-        <p className="font-display text-3xl font-extrabold tracking-wide">
-          LAST<span className="text-mint-500">MILE</span>
+        <p className="flex items-center gap-3 font-display text-3xl font-extrabold tracking-wide">
+          <BrandMark variant="dark" size={44} />
+          <span>
+            LAST<span className="text-mint-500">MILE</span>
+          </span>
         </p>
         <p className="mt-1 text-sm text-forest-100">Predictive Medicine Security Network</p>
         <p className="mt-4 font-display text-xl font-bold text-mint-400">Medicine without gaps.</p>
@@ -60,8 +64,19 @@ export function AuthFrame({ title, children }: { title: string; children: React.
           </span>
         </p>
       </section>
-      <div className="order-1 flex items-center justify-center px-4 py-10 lg:order-2">
+      <div className="order-1 flex items-center justify-center px-4 py-8 lg:order-2 lg:py-10">
         <div className="w-full max-w-sm">
+          <div className="mb-5 lg:hidden">
+            <p className="flex items-center gap-2 font-display text-2xl font-extrabold tracking-wide text-forest-900">
+              <BrandMark variant="tile" size={36} />
+              <span>
+                LAST<span className="text-mint-700">MILE</span>
+              </span>
+            </p>
+            <p className="mt-1 text-sm text-slate-600">
+              Medicine without gaps. Predictive Medicine Security Network.
+            </p>
+          </div>
           <section
             className="rounded-panel border border-line bg-surface p-6"
             aria-labelledby="auth-title"
