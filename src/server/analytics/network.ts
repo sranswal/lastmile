@@ -61,6 +61,15 @@ export interface NetworkSnapshot {
   records: NetworkRecords;
 }
 
+/** The fixed evaluation time of a synthetic workspace, or null for the live clock. */
+export async function workspaceReferenceTime(pool: Pool, workspace: string): Promise<Date | null> {
+  const { rows } = await pool.query<{ reference_at: Date | null }>(
+    "SELECT reference_at FROM workspace_setting WHERE workspace = $1",
+    [workspace],
+  );
+  return rows[0]?.reference_at ?? null;
+}
+
 /**
  * Computes a fresh assessment for every facility-medicine pair in a workspace.
  * Pure read: it never writes. Results are derived on demand from current records.
@@ -69,7 +78,9 @@ export async function loadNetworkSnapshot(
   pool: Pool,
   options: { workspace: string; now?: Date; policy?: Policy },
 ): Promise<NetworkSnapshot> {
-  const now = options.now ?? new Date();
+  // A synthetic dataset is evaluated as of the time it describes (workspace_setting.reference_at,
+  // allowed only for the exploration workspace); every other workspace uses the current clock.
+  const now = options.now ?? (await workspaceReferenceTime(pool, options.workspace)) ?? new Date();
   // The workspace's active policy version unless the caller supplies one (for example a rerun).
   const policy = options.policy ?? (await loadActivePolicy(pool, options.workspace));
   const asOf = todayUtc(now);

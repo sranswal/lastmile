@@ -1,7 +1,9 @@
 import { disableUserAction } from "@/app/actions/members";
+import { DecisionForm } from "@/components/access/decision-form";
 import { InviteForm } from "@/components/members/invite-form";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ROLE_LABEL } from "@/lib/labels";
+import { listWorkspaceRequests, REQUESTABLE_ROLES } from "@/server/auth/access-requests";
 import { rolesGrantableBy } from "@/server/auth/permissions";
 import { requireMember } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
@@ -63,14 +65,104 @@ export default async function MembersPage() {
     [actor.workspace],
   );
 
+  const requests = isNetworkAdmin ? await listWorkspaceRequests(pool, actor) : [];
+  const pendingRequests = requests.filter((r) => r.status === "pending");
+  const decidedRequests = requests.filter((r) => r.status !== "pending").slice(0, 10);
+  const activeFacilities = await pool.query<{ id: string; name: string }>(
+    "SELECT id, name FROM facility WHERE workspace = $1 AND active ORDER BY name",
+    [actor.workspace],
+  );
+  const grantRoles = REQUESTABLE_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] ?? r }));
+
   return (
     <>
       <header className="mb-4">
         <h1 className="font-display text-2xl font-bold text-forest-900">Members</h1>
         <p className="text-sm text-slate-600">
-          Access is by invitation. Roles are checked on the server for every action.
+          People join by invitation or by an approved access request. Roles are checked on the
+          server for every action.
         </p>
       </header>
+
+      {isNetworkAdmin ? (
+        <section
+          aria-labelledby="requests"
+          className="mb-6 rounded-panel border border-line bg-surface p-4"
+        >
+          <h2 id="requests" className="mb-1 font-display text-base font-semibold text-forest-900">
+            Access requests{" "}
+            <span className="tabular text-sm font-normal text-slate-600">
+              ({pendingRequests.length} pending)
+            </span>
+          </h2>
+          <p className="mb-3 text-xs text-slate-600">
+            The requested role is only a hint. You choose the role and facility; approval cannot
+            make anyone a network administrator, and you cannot decide your own request.
+          </p>
+          {pendingRequests.length === 0 ? (
+            <p className="text-sm text-slate-600">No pending requests.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {pendingRequests.map((r) => (
+                <li key={r.id} className="py-3">
+                  <p className="text-sm">
+                    <span className="font-semibold">{r.displayName}</span> · {r.email} ·{" "}
+                    {r.organization}
+                    {r.facilityNote ? ` · ${r.facilityNote}` : ""}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    Asked for{" "}
+                    {r.requestedRole === "unsure"
+                      ? "no particular role"
+                      : (ROLE_LABEL[r.requestedRole] ?? r.requestedRole)}{" "}
+                    on {r.createdAt.toISOString().slice(0, 10)}
+                  </p>
+                  <p className="my-1 whitespace-pre-line text-sm">{r.reason}</p>
+                  {r.userId === actor.userId ? (
+                    <p className="text-xs text-slate-600">
+                      This is your own request; another network administrator must decide it.
+                    </p>
+                  ) : activeFacilities.rows.length === 0 ? (
+                    <p className="text-xs text-slate-600">
+                      Add a facility under Admin before approving: every non-administrator role is
+                      bound to a facility.
+                    </p>
+                  ) : (
+                    <DecisionForm
+                      requestId={r.id}
+                      requestedRole={r.requestedRole}
+                      roles={grantRoles}
+                      facilities={activeFacilities.rows}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {decidedRequests.length > 0 ? (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer text-slate-600">Recent decisions</summary>
+              <ul className="mt-2 divide-y divide-line">
+                {decidedRequests.map((r) => (
+                  <li key={r.id} className="flex flex-wrap justify-between gap-2 py-1.5">
+                    <span>
+                      {r.displayName} · {r.email}
+                    </span>
+                    <span className="text-xs text-slate-600">
+                      {r.status === "approved"
+                        ? `Approved: ${ROLE_LABEL[r.grantedRole ?? ""] ?? r.grantedRole} at ${r.grantedFacilityName}`
+                        : r.status === "rejected"
+                          ? "Declined"
+                          : "Withdrawn"}{" "}
+                      · {r.decidedAt?.toISOString().slice(0, 10)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </section>
+      ) : null}
 
       <section
         aria-labelledby="invite"

@@ -13,6 +13,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -625,6 +626,14 @@ export const workspaceSetting = pgTable(
   {
     workspace: text("workspace").primaryKey(),
     currency: text("currency"),
+    /**
+     * Synthetic datasets only: the time the dataset describes. Analytics for the workspace are
+     * evaluated as of this time instead of the current clock, so a seeded network keeps its meaning
+     * without its history being rewritten. Never set for the operational workspace.
+     */
+    referenceAt: timestamp("reference_at", { withTimezone: true }),
+    /** Synthetic datasets only: provenance (name, version, seed, method, sources). */
+    dataset: jsonb("dataset"),
     updatedBy: uuid("updated_by").references(() => appUser.id),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -636,6 +645,69 @@ export const workspaceSetting = pgTable(
     check(
       "workspace_setting_currency_valid",
       sql`${t.currency} is null or ${t.currency} ~ '^[A-Z]{3}$'`,
+    ),
+    check(
+      "workspace_setting_synthetic_only_exploration",
+      sql`(${t.referenceAt} is null and ${t.dataset} is null) or ${t.workspace} = 'exploration'`,
+    ),
+  ],
+);
+
+/**
+ * A signed-in, verified user's request for access to a workspace. A request grants nothing: a
+ * network administrator decides the workspace role and facility scope, and approval creates the
+ * membership in the same transaction. The requested role is only a hint.
+ */
+export const accessRequest = pgTable(
+  "access_request",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUser.id),
+    workspace: text("workspace").notNull(),
+    displayName: text("display_name").notNull(),
+    organization: text("organization").notNull(),
+    facilityNote: text("facility_note"),
+    requestedRole: text("requested_role").notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedBy: uuid("decided_by").references(() => appUser.id),
+    decisionNote: text("decision_note"),
+    grantedRole: text("granted_role"),
+    grantedFacilityId: uuid("granted_facility_id").references(() => facility.id),
+  },
+  (t) => [
+    index("access_request_user").on(t.userId, t.createdAt),
+    index("access_request_queue").on(t.workspace, t.status, t.createdAt),
+    // At most one open request per person and workspace.
+    uniqueIndex("access_request_one_pending")
+      .on(t.userId, t.workspace)
+      .where(sql`${t.status} = 'pending'`),
+    check("access_request_workspace_valid", sql`${t.workspace} in ('operational','exploration')`),
+    check(
+      "access_request_status_valid",
+      sql`${t.status} in ('pending','approved','rejected','withdrawn')`,
+    ),
+    check(
+      "access_request_requested_role_valid",
+      sql`${t.requestedRole} in ('facility_administrator','inventory_operator','procurement_officer','transfer_approver','read_only_analyst','unsure')`,
+    ),
+    check(
+      "access_request_text_bounds",
+      sql`length(${t.displayName}) between 1 and 120 and length(${t.organization}) between 1 and 160 and length(${t.reason}) between 1 and 1000 and (${t.facilityNote} is null or length(${t.facilityNote}) <= 160) and (${t.decisionNote} is null or length(${t.decisionNote}) <= 500)`,
+    ),
+    // Decided requests record who decided and when; pending ones record neither.
+    check(
+      "access_request_decision_consistent",
+      sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`,
+    ),
+    // Approval never grants network administration, and grants follow the membership scope rule.
+    check(
+      "access_request_grant_consistent",
+      sql`(${t.status} = 'approved') = (${t.grantedRole} is not null) and (${t.grantedRole} is null or (${t.grantedRole} in ('facility_administrator','inventory_operator','procurement_officer','transfer_approver','read_only_analyst') and ${t.grantedFacilityId} is not null))`,
     ),
   ],
 );

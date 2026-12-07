@@ -54,7 +54,7 @@ test("an account without an invitation gets no access", async ({ browser }) => {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "No access yet" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Get access to LASTMILE" })).toBeVisible({
     timeout: 20_000,
   });
   await page.goto("/lifeline");
