@@ -5,6 +5,7 @@ import { planRedistribution } from "../../src/domain/redistribution";
 import {
   askLastmile,
   LIMITS,
+  userContextNote,
   type ModelClient,
   type ModelReply,
 } from "../../src/server/ai/assistant";
@@ -276,5 +277,40 @@ describe("Ask Lastmile", () => {
       runTool(context(), "get_stockout_forecast", { facility: "Nowhere", medicine: "oxytocin" })
         .data,
     ).toMatchObject({ error: expect.any(String) });
+  });
+});
+
+describe("Ask Lastmile user context", () => {
+  it("describes the signed-in user's workspace, evaluation date, and scoped roles", () => {
+    const note = userContextNote(context());
+    expect(note).toContain("Workspace: exploration (simulated data)");
+    expect(note).toContain(`evaluated as of ${ASOF}`);
+    expect(note).toContain("read-only analyst at Riverbend Community Health Centre");
+  });
+
+  it("sends that context to Gemini with every request", async () => {
+    const systems: string[] = [];
+    const client: ModelClient = {
+      model: "test-model",
+      async generate(req) {
+        systems.push(req.system);
+        return systems.length === 1
+          ? { functionCalls: [{ name: "find_shortages", args: {} }] }
+          : { text: "Your facility has one shortage risk." };
+      },
+    };
+    const a = await askLastmile("What does my facility need?", context(), { client });
+    expect(a.mode).toBe("gemini");
+    expect(systems.length).toBe(2);
+    for (const s of systems) expect(s).toContain("read-only analyst at Riverbend");
+  });
+
+  it("resolves 'my facility' to the user's single facility in the deterministic summary", async () => {
+    const a = await askLastmile("When will my facility run out of oxytocin?", context(), {
+      client: null,
+    });
+    expect(a.mode).toBe("deterministic");
+    expect(a.answer).toContain("Oxytocin injection at Riverbend Community Health Centre");
+    expect(a.toolsUsed).toContain("get_stockout_forecast");
   });
 });
