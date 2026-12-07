@@ -7,3 +7,9 @@ allowBuilds:
   unrs-resolver: false
 minimumReleaseAgeExclude:
   - lucide-react@1.88.0
+overrides:
+  # jwks-rsa 4.x (used by firebase-admin for token verification) loads jose with require(), but its
+  # jose ^6 range is ESM-only, which fails where require(esm) is unavailable (Vercel Functions:
+  # ERR_REQUIRE_ESM). jose 5 has the same importJWK/exportSPKI API and a CommonJS build. Scoped to
+  # jwks-rsa only; remove once jwks-rsa loads jose with import(). firebase-admin-node#3181, node-jwks-rsa#507.
+  jwks-rsa>jose: 5.10.0
