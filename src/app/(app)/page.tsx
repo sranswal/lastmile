@@ -1,3 +1,4 @@
+import { FacilityTypeLabel } from "@/components/icons/facility-type";
 import Link from "next/link";
 import { INTERVENTION_TONE } from "@/components/lifeline/intervention-summary";
 import { DataStateTag } from "@/components/ui/data-state-tag";
@@ -5,7 +6,7 @@ import { DismissibleTip } from "@/components/ui/dismissible-tip";
 import { MetricCard } from "@/components/ui/metric-card";
 import { DeadlineBadge, RiskBadge } from "@/components/ui/risk-badges";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { FACILITY_TYPE_LABEL, fmtAge, fmtDate, fmtDec, fmtInt } from "@/lib/format";
+import { fmtAge, fmtDate, fmtDec, fmtInt } from "@/lib/format";
 import {
   getExpiry,
   getInterventions,
@@ -391,7 +392,7 @@ export default async function PulsePage() {
                     </Link>
                   </td>
                   <td className="px-3 py-2">
-                    {FACILITY_TYPE_LABEL[r.facility.type] ?? r.facility.type}
+                    <FacilityTypeLabel type={r.facility.type} />
                   </td>
                   <td className="px-3 py-2">
                     {scoreBy.get(r.facility.id) ? (

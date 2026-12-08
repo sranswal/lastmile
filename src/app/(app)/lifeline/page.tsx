@@ -1,3 +1,4 @@
+import { RedistributionIllustration } from "@/components/brand/illustrations";
 import Link from "next/link";
 import { ProposalAction } from "@/components/lifeline/proposal-action";
 import { RecipientPlanView } from "@/components/lifeline/recipient-plan";
@@ -72,9 +73,13 @@ export default async function LifelinePage({
           Open transfers
         </h2>
         {open.length === 0 ? (
-          <p className="rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
-            No transfers are in progress.
-          </p>
+          <div className="flex items-center gap-4 rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
+            <RedistributionIllustration className="w-28 shrink-0" />
+            <p>
+              No transfers are in progress. Approved transfers appear here until they are
+              reconciled.
+            </p>
+          </div>
         ) : (
           <TransferTable rows={open} caption="Transfers in progress" />
         )}

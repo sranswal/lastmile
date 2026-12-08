@@ -96,7 +96,7 @@ export function buildTour(
       title: "Understand the prediction",
       href: `/foresight/${r.recipient.code}/${r.medicine.code}`,
       finding: a
-        ? `${fac} uses about ${a.demand.dailyDemand === null ? "an unknown amount" : `${fmtInt(Math.round(a.demand.dailyDemand))} ${r.medicine.unit}s`} a day (method: ${a.demand.method}). Expected stockout in ${days(a.stockoutInDays)}, pessimistic in ${days(a.pessimisticStockoutInDays)}.${a.procurementDeadline ? ` ${a.procurementDeadline.explanation}` : ""}`
+        ? `${fac} uses about ${a.demand.dailyDemand === null ? "an unknown amount" : `${fmtInt(Math.round(a.demand.dailyDemand))} ${r.medicine.unit}s`} a day. Method: ${a.demand.method}. Expected stockout in ${days(a.stockoutInDays)}, pessimistic in ${days(a.pessimisticStockoutInDays)}.${a.procurementDeadline ? ` ${a.procurementDeadline.explanation}` : ""}`
         : `The forecast for ${med} at ${fac}.`,
     },
     {

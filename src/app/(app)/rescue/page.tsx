@@ -1,3 +1,4 @@
+import { RescueIllustration } from "@/components/brand/illustrations";
 import Link from "next/link";
 import { ProposalAction } from "@/components/lifeline/proposal-action";
 import { ProposalCard } from "@/components/lifeline/proposal-card";
@@ -84,9 +85,13 @@ export default async function RescuePage() {
       </p>
 
       {rescue.length === 0 ? (
-        <p className="rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
-          No stock is projected to expire unused.
-        </p>
+        <div className="flex items-center gap-4 rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
+          <RescueIllustration className="w-28 shrink-0" />
+          <p>
+            No stock is projected to expire unused. Rescue checks every batch each time the records
+            change.
+          </p>
+        </div>
       ) : (
         <div className="space-y-6">
           {rescue.map((r) => (

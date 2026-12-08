@@ -1,5 +1,6 @@
 "use client";
 
+import { AskIllustration } from "@/components/brand/illustrations";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { askAction } from "@/app/actions/ask";
@@ -53,6 +54,17 @@ export function AskPanel({
         </p>
       ) : null}
 
+      {log.length === 0 ? (
+        <div className="flex items-center gap-4 rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
+          <AskIllustration className="w-28 shrink-0" />
+          <p>
+            Ask about shortages, forecasts, rejected donors, expiring stock, or what to order.
+            Answers come from the same records and calculations as the other pages, scoped to your
+            workspace and role, and say which source produced them. Follow-up questions remember the
+            facility and medicine you asked about.
+          </p>
+        </div>
+      ) : null}
       <ol className="space-y-4" aria-live="polite">
         {log.map((e, i) => (
           <li key={i} className="space-y-2">

@@ -1,3 +1,4 @@
+import { SetupIllustration } from "@/components/brand/illustrations";
 import Link from "next/link";
 import { StatusBadge, type Severity } from "@/components/ui/status-badge";
 import type { Capability, Readiness, SetupStep } from "@/server/analytics/readiness";
@@ -30,6 +31,16 @@ export function SetupChecklist({ readiness }: { readiness: Readiness }) {
           {done} of {tasks.length} tasks complete
         </p>
       </div>
+      {done === 0 ? (
+        <div className="mb-3 flex items-center gap-4 rounded-control bg-ivory p-3 text-sm text-slate-600">
+          <SetupIllustration className="w-28 shrink-0" />
+          <p>
+            This workspace is empty. Work through the steps below in order: facilities and medicines
+            first, then suppliers, routes, opening stock, and consumption history. Each step can be
+            done with forms or a CSV file.
+          </p>
+        </div>
+      ) : null}
       <ol className="divide-y divide-line">
         {readiness.steps.map((s, i) => (
           <li key={s.id} className="flex flex-wrap items-start gap-3 py-2.5">

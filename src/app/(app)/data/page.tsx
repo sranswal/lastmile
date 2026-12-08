@@ -107,7 +107,7 @@ export default async function DataPage({
           {snapshot.facilities
             .map(
               (f) =>
-                `${f.code.replace("SIM-", "")} ${fmtAge(f.inventoryUpdatedAt ? (snapshot.generatedAt.getTime() - f.inventoryUpdatedAt.getTime()) / 3_600_000 : null)}`,
+                `${f.code.replace(/^[A-Z]+-/, "")} ${fmtAge(f.inventoryUpdatedAt ? (snapshot.generatedAt.getTime() - f.inventoryUpdatedAt.getTime()) / 3_600_000 : null)}`,
             )
             .join(" · ")}
         </p>

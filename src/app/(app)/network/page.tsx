@@ -1,3 +1,5 @@
+import { FacilityTypeLabel } from "@/components/icons/facility-type";
+import { facilityIcon } from "@/components/icons/registry";
 import Link from "next/link";
 import { DataStateTag } from "@/components/ui/data-state-tag";
 import { RiskBadge } from "@/components/ui/risk-badges";
@@ -386,7 +388,7 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
                 href={
                   medicine ? `/foresight/${n.f.code}/${medicine.code}` : `/facilities/${n.f.code}`
                 }
-                aria-label={`${n.f.name}, ${n.worst === "none" ? "no stockout projected" : n.worst === "unknown" ? "not assessed" : `${n.worst} risk`}`}
+                aria-label={`${n.f.name} (${facilityIcon(n.f.type).label}), ${n.worst === "none" ? "no stockout projected" : n.worst === "unknown" ? "not assessed" : `${n.worst} risk`}`}
               >
                 <title>{`${n.f.name}: ${n.worst}${n.pair ? `, ${n.pair.assessment.stock.usable} usable ${n.pair.medicine.unit}s` : `, ${n.atRisk} medicines at risk`}`}</title>
                 {n.simUnmet > 0 ? (
@@ -401,6 +403,21 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
                   />
                 ) : null}
                 <Marker shape={SHAPE[n.worst]} x={x} y={y} fill={FILL[n.worst]} />
+                {(() => {
+                  const TypeIcon = facilityIcon(n.f.type).icon;
+                  // The facility type, drawn above the risk marker (the type is also in the label).
+                  return (
+                    <TypeIcon
+                      aria-hidden
+                      x={x - 7}
+                      y={y - 31}
+                      width={14}
+                      height={14}
+                      color="#092D2B"
+                      strokeWidth={2.25}
+                    />
+                  );
+                })()}
                 <text
                   x={x + spot.dx}
                   y={y + spot.dy}
@@ -414,7 +431,7 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
                   strokeLinejoin="round"
                   paintOrder="stroke"
                 >
-                  {n.f.code.replace("SIM-", "")}
+                  {n.f.code.replace(/^[A-Z]+-/, "")}
                   {auto ? " *" : ""}
                 </text>
               </a>
@@ -486,7 +503,9 @@ export default async function NetworkPage({ searchParams }: { searchParams: Prom
                       {n.f.name}
                     </Link>
                   </td>
-                  <td className="px-3 py-2">{FACILITY_TYPE_LABEL[n.f.type] ?? n.f.type}</td>
+                  <td className="px-3 py-2">
+                    <FacilityTypeLabel type={n.f.type} />
+                  </td>
                   <td className="px-3 py-2">
                     <RiskBadge severity={n.worst} />
                   </td>

@@ -1,3 +1,4 @@
+import { FacilityTypeLabel } from "@/components/icons/facility-type";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DataStateTag } from "@/components/ui/data-state-tag";
@@ -5,7 +6,7 @@ import { RiskBadge } from "@/components/ui/risk-badges";
 import { BAND_LABEL, ScoreBadge } from "@/components/ui/score-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { SCORE_POLICY, type DimensionId } from "@/domain/score";
-import { FACILITY_TYPE_LABEL, fmtAge, fmtDec, fmtInt } from "@/lib/format";
+import { fmtAge, fmtDec, fmtInt } from "@/lib/format";
 import { getScores, getSnapshot } from "@/server/analytics/load";
 import { byUrgency } from "@/server/analytics/summary";
 
@@ -45,7 +46,7 @@ export default async function FacilityPage({ params }: { params: Promise<{ code:
         <div>
           <h1 className="font-display text-2xl font-bold text-forest-900">{facility.name}</h1>
           <p className="text-sm text-slate-600">
-            {FACILITY_TYPE_LABEL[facility.type] ?? facility.type} · inventory reported{" "}
+            <FacilityTypeLabel type={facility.type} /> · inventory reported{" "}
             {fmtAge(freshness?.ageHours ?? null)}
             {freshness?.state === "stale" ? " (stale)" : ""}
           </p>

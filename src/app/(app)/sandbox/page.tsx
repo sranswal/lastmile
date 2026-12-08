@@ -307,7 +307,8 @@ export default async function SandboxPage({
           </div>
         </section>
       ) : null}
-      <section aria-labelledby="runs">
+      {/* Guests cannot save runs, so the list of saved runs is not shown to them. */}
+      <section aria-labelledby="runs" hidden={actor.guest}>
         <h2 id="runs" className="mb-2 font-display text-lg font-semibold text-forest-900">
           Recent runs
         </h2>

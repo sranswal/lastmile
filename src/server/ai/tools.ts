@@ -147,7 +147,7 @@ const facilityMedicine = z.object({
 const fmSchema = {
   type: "object",
   properties: {
-    facility: { type: "string", description: "Facility code (e.g. SIM-CHC1) or name" },
+    facility: { type: "string", description: "Facility code (for example AAR-CHC1) or name" },
     medicine: { type: "string", description: "Medicine code (e.g. OXY) or name" },
   },
   required: ["facility", "medicine"],
