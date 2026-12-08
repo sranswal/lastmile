@@ -50,7 +50,7 @@ export interface NetworkSnapshot {
   facilities: FacilityInfo[];
   medicines: MedicineInfo[];
   pairs: PairAssessment[];
-  /** Batch records keyed by acilityId|medicineId. Server-side only. */
+  /** Batch records keyed by facilityId|medicineId. Server-side only. */
   batches: Map<string, BatchRecord[]>;
   routes: RouteRecord[];
   /** Supplier options by medicine id. */
