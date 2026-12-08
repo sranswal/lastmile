@@ -4,7 +4,8 @@ import { geminiConfig } from "@/server/ai/gemini";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Ask Lastmile" };
 
-export default function AskPage() {
+export default async function AskPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const { q } = await searchParams;
   return (
     <>
       <header className="mb-4">
@@ -13,7 +14,7 @@ export default function AskPage() {
           Questions about the network, answered from verified forecasts, transfers, and orders
         </p>
       </header>
-      <AskPanel configured={geminiConfig() !== null} />
+      <AskPanel configured={geminiConfig() !== null} initialQuestion={(q ?? "").slice(0, 300)} />
     </>
   );
 }

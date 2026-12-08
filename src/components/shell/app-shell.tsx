@@ -1,5 +1,6 @@
 import { BrandMark } from "@/components/brand/brand-mark";
 import Link from "next/link";
+import { TourBar } from "@/components/tour/tour-bar";
 import { fmtDate } from "@/lib/format";
 import { MobileNav } from "./mobile-nav";
 import { NavLinks } from "./nav-links";
@@ -42,8 +43,12 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
           <p className="no-print border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-center text-xs text-warning md:px-8">
             Guest exploration: a synthetic network{asOf}, read only. Nothing you do is saved, and no
             operational records are reachable.{" "}
+            <Link href="/tour" className="font-semibold underline">
+              Take the guided tour
+            </Link>{" "}
+            or{" "}
             <Link href="/sign-in" className="underline">
-              Healthcare staff sign in here
+              sign in as healthcare staff
             </Link>
           </p>
         ) : user.workspace !== "operational" ? (
@@ -52,6 +57,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
             isolated from operational records.
           </p>
         ) : null}
+        <TourBar />
         <main id="main" className="mx-auto max-w-7xl px-4 py-6 md:px-8 md:py-8">
           {children}
         </main>

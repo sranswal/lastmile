@@ -60,6 +60,12 @@ export const NAV_GROUPS: NavGroup[] = [
     heading: "Analyse",
     items: [
       {
+        href: "/tour",
+        module: "Guided tour",
+        label: "One shortage, start to finish",
+        icon: MODULE_ICONS.exploration.icon,
+      },
+      {
         href: "/ask",
         module: "Ask Lastmile",
         label: "Decision assistant",

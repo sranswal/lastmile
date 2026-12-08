@@ -121,25 +121,19 @@ export default async function PulsePage() {
       ) : null}
 
       {simulated ? (
-        <DismissibleTip id="exploration-intro" title="Exploring the simulated network">
+        <DismissibleTip id="exploration-intro" title="Exploring the synthetic network">
           <p>
-            This workspace holds a simulated district network of 12 facilities, so you can try
-            LASTMILE without real data. Nothing here affects operational records.
+            This is a synthetic district health network: {snapshot.facilities.length} facilities and{" "}
+            {snapshot.medicines.length} essential medicines, so you can try LASTMILE without real
+            data. Nothing here affects operational records.
           </p>
           <p>
-            A good first path: open{" "}
-            <Link className="underline" href="/foresight/SIM-CHC1/OXY">
-              oxytocin at Riverbend
-            </Link>{" "}
-            to see a predicted shortage, follow its transfer plan in{" "}
-            <Link className="underline" href="/lifeline?q=Riverbend">
-              Lifeline
+            New here?{" "}
+            <Link className="font-semibold underline" href="/tour">
+              Take the guided tour
             </Link>
-            , then test a disruption in{" "}
-            <Link className="underline" href="/sandbox">
-              Sandbox
-            </Link>
-            .
+            : it follows one predicted shortage from this page through the forecast, the transfer
+            plan, expiry rescue, procurement, a crisis scenario, and an explanation.
           </p>
         </DismissibleTip>
       ) : null}

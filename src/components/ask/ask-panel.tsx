@@ -18,8 +18,15 @@ const SUGGESTIONS = [
   "Which stock is likely to expire unused?",
 ];
 
-export function AskPanel({ configured }: { configured: boolean }) {
-  const [question, setQuestion] = useState("");
+export function AskPanel({
+  configured,
+  initialQuestion = "",
+}: {
+  configured: boolean;
+  /** A question suggested by a link (for example from the guided tour); the user still sends it. */
+  initialQuestion?: string;
+}) {
+  const [question, setQuestion] = useState(initialQuestion);
   const [log, setLog] = useState<Exchange[]>([]);
   const [pending, start] = useTransition();
 

@@ -61,7 +61,7 @@ test("a guest explores the simulated network without changing anything", async (
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await startGuest(page);
-  await expect(page.getByText(/Guest exploration: a simulated network, read only/)).toBeVisible();
+  await expect(page.getByText(/Guest exploration: a synthetic network.*read only/)).toBeVisible();
   await expect(
     page.getByRole("table", { name: "Predicted shortages ordered by urgency" }),
   ).toBeVisible();
