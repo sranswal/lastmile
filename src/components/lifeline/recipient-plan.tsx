@@ -58,6 +58,20 @@ export function RecipientPlanView({
   const decisions = [...plan.decisions].sort(
     (a, b) => order[a.status] - order[b.status] || a.donor.name.localeCompare(b.donor.name),
   );
+  const cards = plan.proposals.map((p, i) => (
+    <ProposalCard
+      key={p.id}
+      step={
+        plan.proposals.length > 1
+          ? { index: i + 1, role: summary?.steps[i]?.role ?? null }
+          : undefined
+      }
+      proposal={p}
+      horizonDays={horizon}
+      currency={currency}
+      action={renderAction?.(p)}
+    />
+  ));
   return (
     <section
       className="rounded-panel border border-line bg-ivory p-4"
@@ -77,40 +91,25 @@ export function RecipientPlanView({
             </Link>{" "}
             <span className="text-base font-medium text-slate-600">for {plan.recipient.name}</span>
           </h3>
-          <p className="text-xs text-slate-600">
-            Priority {plan.priority.weight.toFixed(2)} = {plan.priority.formula}
-          </p>
+          <p className="text-xs text-slate-600">Priority {plan.priority.weight.toFixed(2)}</p>
         </header>
       ) : null}
 
-      <details className="mb-3 text-sm">
-        <summary className="cursor-pointer text-forest-800 underline">
-          How this shortage was prioritized
-        </summary>
-        <ul className="mt-1 list-disc pl-5 text-slate-600">
-          {plan.priority.factors.map((f) => (
-            <li key={f}>{f}</li>
-          ))}
-          <li>Facility size and distance are not factors.</li>
-        </ul>
-      </details>
-
       {summary ? <InterventionSummaryPanel s={summary} unit={unit} horizonDays={horizon} /> : null}
-      <p className="mb-3 text-sm">
-        Needs about{" "}
-        <strong className="tabular">
-          {fmtInt(plan.needUnits)} {unit}s
-        </strong>{" "}
-        to cover {horizon} days plus safety stock.{" "}
+      <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <span>
+          Need{" "}
+          <strong className="tabular">
+            {fmtInt(plan.needUnits)} {unit}s
+          </strong>{" "}
+          ({horizon} d plus safety stock)
+        </span>
         {plan.residual.needUnits > 0 ? (
-          <span>
-            <strong className="tabular">
-              {fmtInt(plan.residual.needUnits)} {unit}s
-            </strong>{" "}
-            of that quantity could not be sourced by transfer.
-          </span>
+          <StatusBadge severity="warning">
+            {fmtInt(plan.residual.needUnits)} {unit}s not coverable by transfer
+          </StatusBadge>
         ) : plan.proposals.length > 0 ? (
-          "The proposed transfers together supply this quantity."
+          <StatusBadge severity="healthy">Fully covered by the proposed transfers</StatusBadge>
         ) : null}
       </p>
       {plan.limitation ? (
@@ -126,26 +125,35 @@ export function RecipientPlanView({
         <p className="mb-3 text-sm text-slate-600">
           No feasible transfer was found for this shortage.
         </p>
+      ) : summary ? (
+        // In the network-wide list the plan panel carries the decision; the transfers to review and
+        // act on open on request.
+        <details className="rounded-control border border-line bg-surface">
+          <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-forest-900 hover:bg-forest-100/40">
+            Review and act on the proposed transfers ({plan.proposals.length})
+          </summary>
+          <div className="space-y-3 border-t border-line p-3">{cards}</div>
+        </details>
       ) : (
-        <div className="space-y-3">
-          {plan.proposals.map((p, i) => (
-            <ProposalCard
-              key={p.id}
-              step={
-                plan.proposals.length > 1
-                  ? { index: i + 1, role: summary?.steps[i]?.role ?? null }
-                  : undefined
-              }
-              proposal={p}
-              horizonDays={horizon}
-              currency={currency}
-              action={renderAction?.(p)}
-            />
-          ))}
-        </div>
+        <div className="space-y-3">{cards}</div>
       )}
 
       <details className="mt-3 text-sm">
+        <summary className="cursor-pointer text-forest-800 underline">
+          How this shortage was prioritized
+        </summary>
+        <p className="mt-1 text-xs text-slate-600">
+          Priority {plan.priority.weight.toFixed(2)} = {plan.priority.formula}
+        </p>
+        <ul className="mt-1 list-disc pl-5 text-slate-600">
+          {plan.priority.factors.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+          <li>Facility size and distance are not factors.</li>
+        </ul>
+      </details>
+
+      <details className="mt-2 text-sm">
         <summary className="cursor-pointer font-semibold text-forest-800 underline">
           Donors considered ({decisions.length}): selected, alternatives, and rejections
         </summary>

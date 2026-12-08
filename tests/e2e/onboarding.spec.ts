@@ -24,7 +24,7 @@ let transferUrl = "";
 async function signInAs(page: Page, email: string) {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
     timeout: 20_000,
@@ -143,6 +143,7 @@ test("the new network produces a real forecast and recommendation", async ({ pag
   await expect(page.getByRole("heading", { name: "Recommended action" })).toBeVisible();
   await page.goto("/lifeline?q=River");
   const plan = page.getByRole("region", { name: /Amoxicillin.*for River PHC/ });
+  await plan.getByText(/^Review and act on the proposed transfers/).click();
   const card = plan.getByRole("article", { name: /from Hub Hospital to River PHC/ });
   await card.getByRole("button", { name: "Submit for approval" }).click();
   const link = card.getByRole("link", { name: /Transfer \d+/ });
@@ -173,7 +174,7 @@ test("a second person approves, and the transfer is dispatched and received", as
   const approver = await ctx.newPage();
   await approver.goto(new URL(invite).pathname);
   await approver.getByLabel("Email").fill(approverEmail);
-  await approver.getByLabel("Password").fill(DEMO_PASSWORD);
+  await approver.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await approver.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(approver.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
     timeout: 20_000,

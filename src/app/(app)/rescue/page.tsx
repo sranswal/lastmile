@@ -76,13 +76,18 @@ export default async function RescuePage() {
         />
       </dl>
 
-      <p className="mb-4 rounded-control border border-line bg-surface p-3 text-xs text-slate-600">
-        Eligibility (policy {snapshot.policy.version}, configurable operational defaults): batch
-        active and not on hold, at least {snapshot.policy.minShelfLifeAtReceiptDays} days of shelf
-        life left on arrival, and the recipient can use the units at least{" "}
-        {snapshot.policy.expiryBufferDays} days before expiry after its own stock is used
-        first-expiry-first-out. A batch is usable through its expiry date.
-      </p>
+      <details className="mb-4 rounded-control border border-line bg-surface p-3 text-xs text-slate-600">
+        <summary className="cursor-pointer font-semibold text-forest-800">
+          Which batches can be rescued
+        </summary>
+        <p className="mt-1">
+          Policy {snapshot.policy.version} (configurable operational defaults): batch active and not
+          on hold, at least {snapshot.policy.minShelfLifeAtReceiptDays} days of shelf life left on
+          arrival, and the recipient can use the units at least {snapshot.policy.expiryBufferDays}{" "}
+          days before expiry after its own stock is used first-expiry-first-out. A batch is usable
+          through its expiry date.
+        </p>
+      </details>
 
       {rescue.length === 0 ? (
         <div className="flex items-center gap-4 rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">

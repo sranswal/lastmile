@@ -17,8 +17,14 @@ test.describe("Lifeline redistribution", () => {
     await expect(page.getByRole("heading", { name: "Lifeline", level: 1 })).toBeVisible();
     const p = plan(page, /Oxytocin injection/, /Riverbend/);
     await expect(p).toBeVisible();
+    await p.getByText(/^Review and act on the proposed transfers/).click();
     await expect(p.getByText(/Prevents stockout|Delays stockout/).first()).toBeVisible();
     await expect(p.getByText(/Proposed, not yet approved/).first()).toBeVisible();
+    // The evidence behind each transfer is one click away.
+    await p
+      .getByText(/^Evidence:/)
+      .first()
+      .click();
     await expect(p.getByRole("table", { name: undefined }).first()).toBeVisible();
     await expect(p.getByRole("row", { name: /Pessimistic stockout/ }).first()).toBeVisible();
     await expect(p.getByText("Batches (earliest expiry first)").first()).toBeVisible();
@@ -27,8 +33,9 @@ test.describe("Lifeline redistribution", () => {
   test("explains constraint checks and rejected donors", async ({ page }) => {
     await page.goto("/lifeline?q=Lakeside");
     const p = plan(page, /Oxytocin injection/, /Lakeside/);
+    await p.getByText(/^Review and act on the proposed transfers/).click();
     await p
-      .getByText(/Constraint checks/)
+      .getByText(/^Evidence:/)
       .first()
       .click();
     await expect(
@@ -41,6 +48,7 @@ test.describe("Lifeline redistribution", () => {
   test("states that a late insulin transfer cannot prevent the stockout", async ({ page }) => {
     await page.goto("/lifeline?q=Lakeside");
     const p = plan(page, /Insulin human/, /Lakeside/);
+    await p.getByText(/^Review and act on the proposed transfers/).click();
     await expect(p.getByText("Reduces shortfall, arrives late").first()).toBeVisible();
     await expect(p.getByText("Normal window missed").first()).toBeVisible();
     await expect(p.getByRole("note")).toContainText(/cannot prevent it|arrive too late|too late/i);
@@ -58,13 +66,14 @@ test.describe("Lifeline redistribution", () => {
     const p = plan(page, /Oral rehydration salts/, /Cedar Flats/);
     await p.getByText(/Donors considered/).click();
     await expect(p.getByText("Route closed").first()).toBeVisible();
+    await p.getByText(/^Review and act on the proposed transfers/).click();
     await expect(p.getByText("Prevents stockout").first()).toBeVisible();
   });
 
   test("appears on the forecast detail and on Pulse", async ({ page }) => {
     await page.goto("/foresight/SIM-CHC1/OXY");
     await expect(page.getByRole("heading", { name: "Recommended action" })).toBeVisible();
-    await page.goto("/");
+    await page.goto("/pulse");
     await expect(page.getByText("Preventable by transfer")).toBeVisible();
     await expect(page.getByText("Need procurement or emergency supply")).toBeVisible();
   });
@@ -79,6 +88,7 @@ test.describe("Lifeline redistribution", () => {
     await expect(
       summary.getByRole("table", { name: "Proposed steps in planning order" }),
     ).toBeVisible();
+    await p.getByText(/^Review and act on the proposed transfers/).click();
     await expect(p.getByText(/^Step 1:/).first()).toBeVisible();
   });
   test("filters recommendations by search and criticality", async ({ page }) => {

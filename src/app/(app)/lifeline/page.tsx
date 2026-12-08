@@ -103,7 +103,8 @@ export default async function LifelinePage({
           <p className="flex items-center gap-2 text-xs text-slate-600">
             <DataStateTag state="forecast" />
             <span>
-              {plan.solver.method}. {plan.solver.note}
+              {plan.solver.method}
+              {plan.selection && plan.selection.length > 1 ? "" : `. ${plan.solver.note}`}
             </span>
           </p>
         </div>
@@ -112,6 +113,7 @@ export default async function LifelinePage({
             <summary className="cursor-pointer font-semibold text-forest-800">
               How this plan was chosen
             </summary>
+            <p className="mt-2 text-slate-600">{plan.solver.note}</p>
             <p className="mt-2 text-slate-600">
               LASTMILE built {plan.selection.length} complete plans from the same records and
               checks, and kept the one that leaves the least criticality-weighted unmet demand

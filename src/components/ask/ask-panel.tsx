@@ -15,7 +15,7 @@ const SUGGESTIONS = [
   "Which facilities are most vulnerable today?",
   "Why is oxytocin expected to run out at Riverbend?",
   "Which facilities can safely supply oxytocin to Lakeside, and why were others rejected?",
-  "Can redistribution remove the procurement need for amoxicillin capsules at Hillcrest?",
+  "What must be ordered urgently, and why?",
   "Which stock is likely to expire unused?",
 ];
 
@@ -48,21 +48,27 @@ export function AskPanel({
   return (
     <div className="space-y-4">
       {!configured ? (
-        <p className="rounded-control border border-info/30 bg-info-bg p-3 text-sm text-info">
-          Gemini is not configured here, so answers are deterministic summaries built from the same
-          verified data.
+        <p className="flex flex-wrap items-center gap-2 rounded-control border border-info/30 bg-info-bg px-3 py-2 text-sm text-info">
+          <span className="rounded-full bg-info px-2 py-0.5 text-xs font-semibold text-white">
+            Deterministic mode
+          </span>
+          Generative AI is not enabled on this deployment. Answers are summaries computed from
+          LASTMILE&apos;s own figures.
         </p>
       ) : null}
 
       {log.length === 0 ? (
         <div className="flex items-center gap-4 rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
           <AskIllustration className="w-28 shrink-0" />
-          <p>
-            Ask about shortages, forecasts, rejected donors, expiring stock, or what to order.
-            Answers come from the same records and calculations as the other pages, scoped to your
-            workspace and role, and say which source produced them. Follow-up questions remember the
-            facility and medicine you asked about.
-          </p>
+          <div>
+            <p className="font-semibold text-forest-900">
+              Ask about shortages, donors, expiry, or what to order.
+            </p>
+            <p className="mt-1">
+              Answers use the same figures as every page, scoped to your access, and link to the
+              records. Follow-ups remember the facility and medicine.
+            </p>
+          </div>
         </div>
       ) : null}
       <ol className="space-y-4" aria-live="polite">
@@ -85,14 +91,21 @@ export function AskPanel({
               ) : null}
               <div className="whitespace-pre-wrap">{e.answer.answer}</div>
               {e.answer.links.length > 0 ? (
-                <p className="mt-2 flex flex-wrap gap-x-3 text-xs">
-                  <span className="text-slate-600">Records:</span>
-                  {e.answer.links.slice(0, 8).map((l) => (
-                    <Link key={l.href} href={l.href} className="text-forest-800 underline">
-                      {l.label}
-                    </Link>
-                  ))}
-                </p>
+                <div className="mt-3 border-t border-line pt-2">
+                  <p className="text-xs font-semibold text-slate-600">Evidence</p>
+                  <ul className="mt-1 flex flex-wrap gap-2 text-xs">
+                    {e.answer.links.slice(0, 8).map((l) => (
+                      <li key={l.href}>
+                        <Link
+                          href={l.href}
+                          className="inline-block rounded-full border border-line bg-ivory px-2.5 py-1 font-semibold text-forest-800 hover:border-forest-700"
+                        >
+                          {l.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : null}
               {e.answer.toolsUsed.length > 0 ? (
                 <p className="mt-1 text-xs text-slate-600">

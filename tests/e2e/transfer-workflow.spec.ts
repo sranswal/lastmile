@@ -18,6 +18,7 @@ test("recipient operator submits the recommended transfer for approval", async (
   await signIn(page, "riverbend.operator@lastmile.demo");
   await page.goto("/lifeline?q=Riverbend");
   const plan = page.getByRole("region", { name: /Oxytocin injection.*for Riverbend/ });
+  await plan.getByText(/^Review and act on the proposed transfers/).click();
   const card = plan
     .getByRole("article", {
       name: /from Northfield District (Hospital|Medicine Hub) to Riverbend/,

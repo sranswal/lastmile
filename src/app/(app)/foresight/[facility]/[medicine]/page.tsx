@@ -123,13 +123,13 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           size="md"
           label="Usable stock"
           value={`${fmtInt(a.stock.usable)} ${unit}s`}
-          hint="Unexpired, active, unreserved, not on hold"
+          hint="Unexpired, unreserved, not on hold"
         />
         <MetricCard
           size="md"
           label="Days of cover"
           value={cover === null ? "n/a" : `${fmtDec(cover)} d`}
-          hint="Usable stock at expected daily demand, before incoming supply"
+          hint="At expected demand"
         />
         <MetricCard
           size="md"
@@ -141,13 +141,13 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
                 ? `None in ${horizon} d`
                 : `${a.stockoutInDays === null ? "None" : `${fmtDec(a.stockoutInDays)} d`} / ${a.pessimisticStockoutInDays === null ? "None" : `${fmtDec(a.pessimisticStockoutInDays)} d`}`
           }
-          hint="Counts confirmed orders and approved transfers only"
+          hint="Counts confirmed supply only"
         />
         <MetricCard
           size="md"
           label="Daily demand"
           value={a.demand.dailyDemand === null ? "n/a" : `${fmtDec(a.demand.dailyDemand)} ${unit}s`}
-          hint={`Evidence: ${a.demand.evidence}${a.demand.model ? `. Method: ${a.demand.model.label}` : ""}`}
+          hint={a.demand.model ? a.demand.model.label : `Evidence: ${a.demand.evidence}`}
         />
       </dl>
 
@@ -182,31 +182,20 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           <p className="mb-2 text-xs text-slate-600">
             {a.noStockoutWithinHorizon
               ? `No stockout projected within ${horizon} days.`
-              : `Expected stockout in ${fmtDays(a.stockoutInDays, horizon)}; pessimistic estimate ${fmtDays(a.pessimisticStockoutInDays, horizon)}.`}{" "}
-            The pessimistic line is a normal approximation of high-demand outcomes (about the 10th
-            percentile of stockout time), not a calibrated probability.
+              : `Expected stockout in ${fmtDays(a.stockoutInDays, horizon)}; pessimistic estimate ${fmtDays(a.pessimisticStockoutInDays, horizon)}.`}
           </p>
           <ProjectionChart points={a.projection} safetyStock={a.safetyStock} unit={unit} />
+          <details className="mt-2 text-xs text-slate-600">
+            <summary className="cursor-pointer font-semibold text-forest-800">
+              About the pessimistic line
+            </summary>
+            <p className="mt-1">
+              A normal approximation of high-demand outcomes (about the 10th percentile of stockout
+              time). It is not a calibrated probability.
+            </p>
+          </details>
         </section>
       ) : null}
-
-      <section
-        aria-labelledby="hist"
-        className="mb-6 rounded-panel border border-line bg-surface p-4"
-      >
-        <h2
-          id="hist"
-          className="mb-2 flex items-center gap-2 font-display text-base font-semibold text-forest-900"
-        >
-          Consumption history <DataStateTag state="confirmed" />
-        </h2>
-        <HistoryChart
-          history={detail.history}
-          days={days}
-          dailyDemand={a.demand.dailyDemand}
-          unit={unit}
-        />
-      </section>
 
       {/* 4. Evidence and intervention deadlines */}
       {summary ? (
@@ -256,6 +245,24 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
           </p>
         </section>
       ) : null}
+
+      <section
+        aria-labelledby="hist"
+        className="mb-6 rounded-panel border border-line bg-surface p-4"
+      >
+        <h2
+          id="hist"
+          className="mb-2 flex items-center gap-2 font-display text-base font-semibold text-forest-900"
+        >
+          Consumption history <DataStateTag state="confirmed" />
+        </h2>
+        <HistoryChart
+          history={detail.history}
+          days={days}
+          dailyDemand={a.demand.dailyDemand}
+          unit={unit}
+        />
+      </section>
 
       {/* 6. Supporting detail */}
       <h2 className="mb-2 font-display text-base font-semibold text-forest-900">
@@ -424,67 +431,80 @@ export default async function PairPage({ params }: { params: Promise<Params> }) 
         aria-labelledby="method"
         className="rounded-panel border border-line bg-surface p-4 text-sm"
       >
-        <h2 id="method" className="mb-2 font-display text-base font-semibold text-forest-900">
+        <h2 id="method" className="mb-1 font-display text-base font-semibold text-forest-900">
           Method and data quality
         </h2>
-        <ul className="list-disc space-y-1 pl-5 text-slate-600">
-          <li>{a.demand.method}.</li>
-          {a.demand.model ? (
+        <p className="text-slate-600">
+          {a.demand.model ? a.demand.model.label : a.demand.method}
+          {backtest.origins > 0 && backtest.wape !== null
+            ? ` · back-tested WAPE ${(backtest.wape * 100).toFixed(1)}% over the last 28 days`
+            : ""}
+          {` · ${a.demand.observedDays} observed days · report ${fmtAge(a.freshness.ageHours)}`}
+          {a.freshness.state === "stale" ? " (stale)" : ""}
+        </p>
+        <details className="mt-2">
+          <summary className="cursor-pointer font-semibold text-forest-800">
+            Show the method, back-test, and data quality
+          </summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-600">
+            <li>{a.demand.method}.</li>
+            {a.demand.model ? (
+              <li>
+                Why this method: {a.demand.model.reason}
+                {a.demand.baseDailyDemand != null && a.demand.dailyDemand !== null
+                  ? ` The weighted estimate alone would be ${fmtDec(a.demand.baseDailyDemand)} ${unit}s per day.`
+                  : ""}
+                {a.demand.model.scores.length > 0 && a.demand.model.windows > 0 ? (
+                  <span className="mt-1 block text-xs">
+                    Past-window error (lower is better, under-forecasts weighted more):{" "}
+                    {[...a.demand.model.scores]
+                      .sort((x, y) => x.score - y.score)
+                      .map((x) => `${x.method.replace("_", " ")} ${fmtDec(x.score)}`)
+                      .join(" · ")}
+                  </span>
+                ) : null}
+              </li>
+            ) : null}
             <li>
-              Why this method: {a.demand.model.reason}
-              {a.demand.baseDailyDemand != null && a.demand.dailyDemand !== null
-                ? ` The weighted estimate alone would be ${fmtDec(a.demand.baseDailyDemand)} ${unit}s per day.`
-                : ""}
-              {a.demand.model.scores.length > 0 && a.demand.model.windows > 0 ? (
-                <span className="mt-1 block text-xs">
-                  Past-window error (lower is better, under-forecasts weighted more):{" "}
-                  {[...a.demand.model.scores]
-                    .sort((x, y) => x.score - y.score)
-                    .map((x) => `${x.method.replace("_", " ")} ${fmtDec(x.score)}`)
-                    .join(" · ")}
-                </span>
-              ) : null}
+              {backtest.origins === 0
+                ? "Backtest: not enough fully observed history to test the estimate."
+                : `Backtest over the last 28 days (${backtest.origins} forecast origins, ${backtest.windowDays}-day windows, ${backtest.skipped} skipped for stockout or missing days): mean absolute error ${fmtDec(backtest.mae!)} ${unit}s per window, ${backtest.wape === null ? "WAPE not defined (no demand)" : `WAPE ${(backtest.wape * 100).toFixed(1)}%`}, bias ${backtest.bias! >= 0 ? "+" : ""}${fmtDec(backtest.bias!)}. This describes past fit on this facility's history, not future accuracy.`}
             </li>
+            <li>
+              {a.demand.observedDays} observed days, {a.demand.censoredDays} stockout-censored,{" "}
+              {a.demand.missingDays} with no record.
+            </li>
+            <li>
+              Inventory report: {fmtAge(a.freshness.ageHours)}
+              {a.freshness.state === "stale" ? " (stale)" : ""}.
+            </li>
+            {a.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+            <li>
+              Policy {a.policyVersion}: configurable operational parameters, not clinical standards.
+            </li>
+          </ul>
+          {methodRows.length > 0 ? (
+            <div className="mt-3">
+              <h3 className="mb-1 text-sm font-semibold text-forest-900">
+                Method comparison on this history ({methodRows[0]!.origins} origins,{" "}
+                {methods.windowDays}-day windows)
+              </h3>
+              <BenchmarkTable
+                rows={methodRows}
+                unit={`${unit}s`}
+                caption="Forecast method errors for this facility and medicine"
+              />
+              <p className="mt-1 text-xs text-slate-600">
+                Same origins and windows for every method. Past fit only.{" "}
+                <Link className="underline" href="/foresight/benchmark">
+                  Network-wide comparison
+                </Link>
+              </p>
+            </div>
           ) : null}
-          <li>
-            {backtest.origins === 0
-              ? "Backtest: not enough fully observed history to test the estimate."
-              : `Backtest over the last 28 days (${backtest.origins} forecast origins, ${backtest.windowDays}-day windows, ${backtest.skipped} skipped for stockout or missing days): mean absolute error ${fmtDec(backtest.mae!)} ${unit}s per window, ${backtest.wape === null ? "WAPE not defined (no demand)" : `WAPE ${(backtest.wape * 100).toFixed(1)}%`}, bias ${backtest.bias! >= 0 ? "+" : ""}${fmtDec(backtest.bias!)}. This describes past fit on this facility's history, not future accuracy.`}
-          </li>
-          <li>
-            {a.demand.observedDays} observed days, {a.demand.censoredDays} stockout-censored,{" "}
-            {a.demand.missingDays} with no record.
-          </li>
-          <li>
-            Inventory report: {fmtAge(a.freshness.ageHours)}
-            {a.freshness.state === "stale" ? " (stale)" : ""}.
-          </li>
-          {a.notes.map((n) => (
-            <li key={n}>{n}</li>
-          ))}
-          <li>
-            Policy {a.policyVersion}: configurable operational parameters, not clinical standards.
-          </li>
-        </ul>
-        {methodRows.length > 0 ? (
-          <div className="mt-3">
-            <h3 className="mb-1 text-sm font-semibold text-forest-900">
-              Method comparison on this history ({methodRows[0]!.origins} origins,{" "}
-              {methods.windowDays}-day windows)
-            </h3>
-            <BenchmarkTable
-              rows={methodRows}
-              unit={`${unit}s`}
-              caption="Forecast method errors for this facility and medicine"
-            />
-            <p className="mt-1 text-xs text-slate-600">
-              Same origins and windows for every method. Past fit only.{" "}
-              <Link className="underline" href="/foresight/benchmark">
-                Network-wide comparison
-              </Link>
-            </p>
-          </div>
-        ) : null}
+        </details>
       </section>
     </>
   );

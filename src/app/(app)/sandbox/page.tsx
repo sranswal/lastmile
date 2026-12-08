@@ -79,9 +79,8 @@ export default async function SandboxPage({
             Precomputed scenarios
           </h2>
           <p className="mb-3 text-sm text-slate-600">
-            Each crisis was run in advance through the Sandbox engine on this exact synthetic
-            network, comparing no intervention, redistribution, procurement, and both. Results load
-            instantly and are labelled as precomputed.
+            Run in advance through the Sandbox engine on this synthetic network. Precomputed, not
+            live.
           </p>
           <ul className="grid gap-3 md:grid-cols-2">
             {SHOWCASE.scenarios.map((s) => {
@@ -96,10 +95,35 @@ export default async function SandboxPage({
                   </h3>
                   <p className="text-sm text-slate-600">{s.description}</p>
                   {base && both ? (
-                    <p className="tabular mt-2 text-sm">
-                      Stockout days: {base.stockoutDays} with no intervention, {both.stockoutDays}{" "}
-                      with redistribution then procurement.
-                    </p>
+                    <dl className="tabular mt-3 space-y-1.5 text-xs">
+                      {[
+                        { label: "No intervention", value: base.stockoutDays, bar: "bg-critical" },
+                        {
+                          label: "Redistribution then procurement",
+                          value: both.stockoutDays,
+                          bar: "bg-healthy",
+                        },
+                      ].map((r) => (
+                        <div
+                          key={r.label}
+                          className="grid grid-cols-[9.5rem_1fr] items-center gap-2"
+                        >
+                          <dt className="text-slate-600">{r.label}</dt>
+                          <dd className="flex items-center gap-2">
+                            <span
+                              aria-hidden
+                              className={`h-2 rounded-full ${r.bar}`}
+                              style={{
+                                width: `${Math.max(2, (r.value / Math.max(1, base.stockoutDays)) * 70)}%`,
+                              }}
+                            />
+                            <span className="font-semibold text-forest-900">
+                              {r.value} stockout days
+                            </span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
                   ) : null}
                 </li>
               );
