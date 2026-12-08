@@ -281,7 +281,96 @@ async function callWithRetry(
   }
 }
 
-/** Labelled, template-based answer from the same verified tools. Used whenever Gemini is not used. */
+type Intent =
+  | "action"
+  | "out_of_scope"
+  | "supply"
+  | "rejected"
+  | "expiry"
+  | "procurement"
+  | "delay"
+  | "explain"
+  | "policy"
+  | "overview";
+
+/** What the question asks for, from its wording. Order matters: the first match wins. */
+function intentOf(q: string): Intent {
+  // Requests to act, not questions about actions ("approve the transfer", "order 500 vials").
+  if (
+    /^(please\s+|can you\s+|could you\s+|go ahead and\s+)?(approve|reject|reserve|dispatch|receive|submit|cancel|place|create|change|update|edit|delete|grant|revoke|invite|disable|move|send|order|transfer)\b/.test(
+      q,
+    )
+  )
+    return "action";
+  if (/\boperational (workspace|records?|data)\b|\bpatients?\b|other workspace/.test(q))
+    return "out_of_scope";
+  if (/reject|why not|other donors?|alternativ|instead/.test(q)) return "rejected";
+  if (/delay|late|slow|transport|road|route|travel/.test(q)) return "delay";
+  if (/expir|wast|rescue/.test(q)) return "expiry";
+  if (/procure|purchase|\border|replenish|buy|supplier/.test(q)) return "procurement";
+  if (/supply|donor|surplus|who can|which facilit(y|ies) can|redistribut|transfer/.test(q))
+    return "supply";
+  if (/polic|threshold|setting|parameter/.test(q)) return "policy";
+  if (/why|reason|evidence|explain|recommend|how do you know|source|basis/.test(q))
+    return "explain";
+  return "overview";
+}
+
+/** Words that show the question is about medicine supply at all. */
+const DOMAIN =
+  /stock|short|run(ning)? out|medicine|drug|facilit|hospital|centre|center|clinic|transfer|donor|order|procure|expir|supply|forecast|demand|risk|interven|urgent|plan|deliver|transport|recommend|evidence|why|reason|network|batch|deadline|attention|vulnerable|safety|approve|my |our /;
+
+/** A pair is at risk either of a stockout or, when none is projected, of falling below safety stock. */
+const atRisk = (days: number | null) =>
+  days === null
+    ? "below safety stock, no stockout projected"
+    : `pessimistic stockout in ${days} days`;
+
+const norm = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+
+/** The single best match: a full name or code first, then one distinctive word shared by no other. */
+function resolve<T extends { code: string; name: string }>(
+  text: string,
+  list: T[],
+  extra: (x: T) => string[] = () => [],
+): T | undefined {
+  const t = norm(text);
+  const has = (w: string) => w.trim().length > 2 && t.includes(norm(w));
+  const full = list.filter((x) => has(x.name) || has(x.code) || extra(x).some(has));
+  if (full.length) return full.sort((a, b) => b.name.length - a.name.length)[0];
+  const STOP = new Set([
+    "community",
+    "health",
+    "centre",
+    "center",
+    "primary",
+    "district",
+    "hospital",
+    "sub",
+    "injection",
+    "tablet",
+    "capsule",
+    "oral",
+    "powder",
+    "for",
+    "and",
+    "the",
+  ]);
+  const words = new Map<string, T[]>();
+  for (const x of list)
+    for (const w of x.name.toLowerCase().split(/[^a-z0-9]+/))
+      if (w.length > 3 && !STOP.has(w)) words.set(w, [...(words.get(w) ?? []), x]);
+  const hits = new Set<T>();
+  for (const [w, xs] of words) if (t.includes(` ${w} `) && xs.length === 1) hits.add(xs[0]!);
+  return hits.size === 1 ? [...hits][0] : undefined;
+}
+
+/**
+ * Labelled answer built from the same verified tools, used whenever Gemini is not used. It reads
+ * what the question asks for (shortage, donors, rejections, expiry, procurement, delay, evidence),
+ * resolves the facility and medicine from the question, the user's own scope, or earlier turns, and
+ * says so when it cannot answer instead of answering a different question.
+ */
 export function deterministicAnswer(
   question: string,
   ctx: ToolContext,
@@ -289,14 +378,18 @@ export function deterministicAnswer(
   reason: string,
 ): AssistantAnswer {
   const q = question.toLowerCase();
-  // A follow-up such as "why were others rejected?" refers to the facility and medicine asked
-  // about earlier, so earlier user turns are used to resolve them when the question names neither.
-  const earlier = history
+  // Follow-ups ("why was another donor rejected?", "show me the evidence for this") refer to the
+  // shortage discussed most recently, so the latest earlier user turn that names one resolves them.
+  const earlierTurns = history
     .filter((t) => t.role === "user")
-    .slice(-3)
-    .flatMap((t) => t.parts.map((p) => ("text" in p && typeof p.text === "string" ? p.text : "")))
-    .join(" ")
-    .toLowerCase();
+    .map((t) =>
+      t.parts.map((p) => ("text" in p && typeof p.text === "string" ? p.text : "")).join(" "),
+    )
+    .reverse();
+  const followUp =
+    /\b(it|its|this|that|these|those|another|other|others|remaining|additional|same|there|the (shortage|transfer|transfers|donor|donors|recommendation|plan|order|facility|medicine|action))\b/.test(
+      q,
+    );
   const toolsUsed: string[] = [];
   const links = new Map<string, { label: string; href: string }>();
   const consult = (name: string, args: unknown = {}) => {
@@ -305,115 +398,399 @@ export function deterministicAnswer(
     for (const l of r.links) if (!links.has(l.href)) links.set(l.href, l);
     return r.data as Record<string, unknown>;
   };
-  const findFacility = (text: string) =>
-    ctx.snapshot.facilities.find(
-      (f) =>
-        text.includes(f.code.toLowerCase()) || text.includes(f.name.toLowerCase().split(" ")[0]!),
-    );
+  const findFacility = (text: string) => resolve(text, ctx.snapshot.facilities);
   const findMedicine = (text: string) =>
-    ctx.snapshot.medicines.find(
-      (m) =>
-        text.includes(m.substance.toLowerCase()) ||
-        text.includes(m.name.toLowerCase().split(" ")[0]!),
-    );
-  const mine = /\b(my|our) (facility|clinic|hospital|centre|center|store)\b/.test(q)
-    ? ctx.snapshot.facilities.find((f) => f.id === ownFacilityId(ctx))
-    : undefined;
-  const facility = findFacility(q) ?? mine ?? (findMedicine(q) ? undefined : findFacility(earlier));
-  const medicine = findMedicine(q) ?? (findFacility(q) ? undefined : findMedicine(earlier));
-  const lines: string[] = [];
+    resolve(text, ctx.snapshot.medicines, (m) => [m.substance]);
+  const done = (lines: string[]): AssistantAnswer => {
+    if (ctx.snapshot.workspace !== "operational")
+      lines.push("All figures come from simulated data.");
+    return {
+      mode: "deterministic",
+      model: null,
+      answer: lines.join("\n\n"),
+      notice: `Deterministic summary. ${reason}`,
+      toolsUsed,
+      links: [...links.values()],
+    };
+  };
 
-  if (facility && medicine) {
-    const f = consult("get_stockout_forecast", {
-      facility: facility.code,
-      medicine: medicine.code,
-    });
-    if (f.error) {
-      lines.push(String(f.error));
-    } else {
-      lines.push(
-        f.pessimisticStockoutInDays === null
-          ? `${medicine.name} at ${facility.name}: no stockout projected within 28 days.`
-          : `${medicine.name} at ${facility.name}: ${f.usableStock} usable units, demand about ${f.dailyDemand} per day. Expected stockout in ${f.expectedStockoutInDays} days, pessimistic ${f.pessimisticStockoutInDays} days (not a calibrated probability).`,
-      );
-      const dm = f.demandModel as { chosen: string; reason: string } | null;
-      if (dm) lines.push(`Demand method: ${dm.chosen}. ${dm.reason}`);
-      const r = consult("get_redistribution_options", {
-        facility: facility.code,
-        medicine: medicine.code,
-      });
-      const proposals =
-        (r.proposals as { donor: string; quantity: number; outcome: string }[] | undefined) ?? [];
-      if (proposals.length)
-        lines.push(
-          `Proposed transfers (not yet approved): ${proposals.map((p) => `${p.quantity} from ${p.donor} (${p.outcome.replace(/_/g, " ")})`).join("; ")}.`,
-        );
-      if (r.limitation) lines.push(String(r.limitation));
-      const decisions =
-        (r.donorDecisions as
-          | {
-              donor: string;
-              status: string;
-              reasonLabel: string;
-              nature: string | null;
-              howItCouldChange: string | null;
-              detail: string;
-              feasibleUnits: number | null;
-            }[]
-          | undefined) ?? [];
-      const rejected = decisions.filter((d) => d.status === "rejected");
-      const alternatives = decisions.filter((d) => d.status === "alternative");
-      // Rejections are listed whenever the question asks about other donors, and briefly otherwise.
-      if (/reject|why not|other|alternativ|donor|instead|could(n.t| not)/.test(q)) {
-        if (rejected.length)
-          lines.push(
-            `Donors not used: ${rejected
-              .map(
-                (d) =>
-                  `${d.donor}: ${d.reasonLabel.toLowerCase()} (${d.detail.replace(/\.$/, "")}; ${d.nature === "temporary" ? "temporary" : d.nature === "structural" ? "structural" : "depends on current stock and demand"}${d.howItCouldChange ? `; ${d.howItCouldChange.replace(/\.$/, "").toLowerCase()}` : ""})`,
-              )
-              .join(". ")}.`,
-          );
-        if (alternatives.length)
-          lines.push(
-            `Feasible alternatives ranked lower: ${alternatives.map((d) => `${d.donor}${d.feasibleUnits ? ` (up to ${d.feasibleUnits} units)` : ""}`).join(", ")}.`,
-          );
-        if (!rejected.length && !alternatives.length)
-          lines.push("Every other facility holding this medicine was selected as a donor.");
-      } else if (rejected.length) {
-        lines.push(
-          `${rejected.length} other donor(s) were rejected; ask "why were other donors rejected" for the reasons.`,
-        );
+  const intent = intentOf(q);
+  if (intent === "action")
+    return done([
+      "I cannot approve, reserve, dispatch, order, or change anything, and I cannot grant access. An authorized person does that in the application: transfers in Lifeline, purchase orders in Source, access under Members.",
+    ]);
+  if (intent === "out_of_scope")
+    return done([
+      `I can only use the records of the workspace you are in (${ctx.actor.guest ? "the read-only synthetic demo network" : ctx.snapshot.workspace}), and LASTMILE holds no patient information.`,
+    ]);
+
+  const asksMine = /\b(my|our) (own )?(facility|clinic|hospital|centre|center|store|site)\b/.test(
+    q,
+  );
+  const own = ctx.snapshot.facilities.find((f) => f.id === ownFacilityId(ctx));
+  if (asksMine && !own)
+    return done([
+      ctx.actor.guest
+        ? 'The demo is not linked to a facility. Name one, for example: "What about Kesarpur Community Health Centre?"'
+        : "You are not scoped to a single facility. Name the facility you mean.",
+    ]);
+
+  const named = { facility: findFacility(q), medicine: findMedicine(q) };
+  const prior: { facility?: (typeof named)["facility"]; medicine?: (typeof named)["medicine"] } =
+    {};
+  if (followUp)
+    for (const text of earlierTurns) {
+      const pf = findFacility(text);
+      const pm = findMedicine(text);
+      if (pf || pm) {
+        prior.facility = pf;
+        prior.medicine = pm;
+        break;
       }
-      const p = consult("get_procurement_recommendation", {
-        facility: facility.code,
-        medicine: medicine.code,
-      });
-      if (p.urgency)
-        lines.push(
-          `Procurement: ${String(p.urgency).replace(/_/g, " ")}, about ${p.quantityIfProposedTransfersApproved} units if the transfers are approved (${p.quantityIfTransfersNotApproved} if not).`,
-        );
     }
-  } else if (/polic|threshold|setting|parameter/.test(q)) {
+  const facility =
+    named.facility ?? (asksMine ? own : undefined) ?? (named.medicine ? undefined : prior.facility);
+  const medicine = named.medicine ?? (named.facility || asksMine ? undefined : prior.medicine);
+
+  if (!facility && !medicine && !DOMAIN.test(q))
+    return done([
+      'I answer questions about this network\'s medicine supply: which shortages need action, why a medicine is predicted to run out, which facilities can supply it and why others were rejected, expiring stock, and what to order. Try: "Which facilities need immediate intervention?"',
+    ]);
+
+  const lines: string[] = [];
+  if (intent === "policy") {
     const p = consult("get_policy");
     lines.push(
       `Policy ${p.version}: ${p.horizonDays}-day horizon, ${p.demandModel} demand method, at least ${p.minObservedDays} observed days to forecast, ${p.approvalHours} h approval plus ${p.dispatchPrepHours} h preparation, ${p.minShelfLifeAtReceiptDays} days minimum shelf life on arrival. ${p.note}`,
     );
-  } else if (/expir|wast/.test(q)) {
-    const e = consult("get_expiry_exposure", facility ? { facility: facility.code } : {});
+    return done(lines);
+  }
+
+  if (facility && medicine) {
+    pairAnswer(facility, medicine);
+  } else if (medicine && !["expiry", "procurement", "delay"].includes(intent)) {
+    // A medicine without a facility: where it is short, and which one the user means.
+    const s = consult("find_shortages", { medicine: medicine.code });
     const items =
-      (e.items as
-        | { facility: string; medicine: string; unitsExpectedToExpireUnused: number }[]
-        | undefined) ?? [];
+      (s.items as {
+        facilityName: string;
+        severity: string;
+        pessimisticStockoutInDays: number | null;
+      }[]) ?? [];
     lines.push(
       items.length
-        ? `Projected to expire unused within 28 days: ${items
+        ? `${medicine.name} is projected to run short at ${items.length === 1 ? "1 facility" : `${s.total} facilities`}: ${items
+            .slice(0, 5)
+            .map((i) => `${i.facilityName} (${i.severity}, ${atRisk(i.pessimisticStockoutInDays)})`)
+            .join("; ")}. Name a facility for the forecast, donors, and order behind it.`
+        : `No facility is projected to run short of ${medicine.name} within 28 days.`,
+    );
+  } else if (facility) {
+    facilityAnswer(facility);
+  } else {
+    networkAnswer();
+  }
+  return done(lines);
+
+  function pairAnswer(f: { code: string; name: string }, m: { code: string; name: string }) {
+    const fc = consult("get_stockout_forecast", { facility: f.code, medicine: m.code });
+    if (fc.error) {
+      lines.push(String(fc.error));
+      return;
+    }
+    const subject = `${m.name} at ${f.name}`;
+    const r = consult("get_redistribution_options", { facility: f.code, medicine: m.code });
+    const proposals =
+      (r.proposals as
+        | {
+            donor: string;
+            quantity: number;
+            outcome: string;
+            hoursToArrival: number;
+            approvalDeadline: string;
+            recipientPessimisticStockoutBefore: number | null;
+            batches: { batch: string | null; expiry: string; quantity: number }[];
+          }[]
+        | undefined) ?? [];
+    const decisions =
+      (r.donorDecisions as
+        | {
+            donor: string;
+            status: string;
+            reasonLabel: string;
+            nature: string | null;
+            howItCouldChange: string | null;
+            detail: string;
+            feasibleUnits: number | null;
+          }[]
+        | undefined) ?? [];
+    const rejected = decisions.filter((d) => d.status === "rejected");
+    const alternatives = decisions.filter((d) => d.status === "alternative");
+    const forecastLine =
+      fc.pessimisticStockoutInDays === null
+        ? `${subject}: no stockout projected within 28 days.`
+        : `${subject}: ${fc.usableStock} usable units, demand about ${fc.dailyDemand} per day. Expected stockout in ${fc.expectedStockoutInDays} days, pessimistic ${fc.pessimisticStockoutInDays} days (not a calibrated probability).`;
+    const transfersLine = proposals.length
+      ? `Proposed transfers (not yet approved): ${proposals
+          .map(
+            (p) =>
+              `${p.quantity} from ${p.donor}, arriving in about ${p.hoursToArrival} h (${p.outcome.replace(/_/g, " ")})`,
+          )
+          .join("; ")}.`
+      : r.recommendation === "none"
+        ? String(r.reason)
+        : "No feasible transfer was found.";
+    const rejectedLine = rejected.length
+      ? `Donors not used: ${rejected
+          .map(
+            (d) =>
+              `${d.donor}: ${d.reasonLabel.toLowerCase()} (${d.detail.replace(/\.$/, "")}; ${d.nature === "temporary" ? "temporary" : d.nature === "structural" ? "structural" : "depends on current stock and demand"})`,
+          )
+          .join(". ")}.`
+      : "No donor holding this medicine was rejected.";
+    const procurementLine = () => {
+      const p = consult("get_procurement_recommendation", { facility: f.code, medicine: m.code });
+      if (!p.urgency) return `Procurement: ${p.reason ?? "no order recommended."}`;
+      return `Procurement: ${String(p.urgency).replace(/_/g, " ")}. Order about ${p.quantityIfProposedTransfersApproved} units if the proposed transfers are approved (${p.quantityIfTransfersNotApproved} if not)${p.supplier ? ` from ${p.supplier}, lead time ${p.leadTimeDays} days, arriving in about ${p.arrivalInDays} days` : ""}. This is a recommendation, not an order.`;
+    };
+
+    switch (intent) {
+      case "supply":
+        lines.push(forecastLine, transfersLine);
+        if (alternatives.length)
+          lines.push(
+            `Feasible alternatives ranked lower: ${alternatives.map((d) => `${d.donor}${d.feasibleUnits ? ` (up to ${d.feasibleUnits} units)` : ""}`).join(", ")}.`,
+          );
+        if (rejected.length)
+          lines.push(`${rejected.length} other donor(s) were rejected; ask why for the reasons.`);
+        if (r.limitation) lines.push(String(r.limitation));
+        break;
+      case "rejected":
+        lines.push(`For ${subject}:`, rejectedLine);
+        if (alternatives.length)
+          lines.push(`Feasible but not needed: ${alternatives.map((d) => d.donor).join(", ")}.`);
+        break;
+      case "procurement":
+        lines.push(forecastLine, procurementLine());
+        if (r.unsourcedUnits)
+          lines.push(`${r.unsourcedUnits} units of the need cannot be covered by transfer.`);
+        break;
+      case "expiry": {
+        const e = consult("get_expiry_exposure", {});
+        const rescue = (
+          (e.rescueOpportunities as {
+            facility: string;
+            medicine: string;
+            rescuableUnits: number;
+            expiry: string;
+          }[]) ?? []
+        ).filter((o) => o.medicine === m.name);
+        lines.push(forecastLine);
+        lines.push(
+          rescue.length
+            ? `Expiring ${m.name} elsewhere that a transfer can use in time: ${rescue.map((o) => `${o.rescuableUnits} units at ${o.facility} (expires ${o.expiry})`).join("; ")}.`
+            : `No batch of ${m.name} elsewhere is projected to expire unused within ${e.rescueLookaheadDays} days, so expiring stock cannot reduce this shortage.`,
+        );
+        const batches = proposals.flatMap((p) =>
+          p.batches.map((b) => `${b.quantity} expiring ${b.expiry} from ${p.donor}`),
+        );
+        if (batches.length)
+          lines.push(
+            `The proposed transfers send each donor's earliest-expiring usable batches first: ${batches.join("; ")}.`,
+          );
+        break;
+      }
+      case "delay": {
+        lines.push(forecastLine);
+        const stockoutH =
+          typeof fc.pessimisticStockoutInDays === "number"
+            ? fc.pessimisticStockoutInDays * 24
+            : null;
+        if (!proposals.length) lines.push(transfersLine);
+        for (const p of proposals) {
+          const margin = stockoutH === null ? null : Math.round(stockoutH - p.hoursToArrival);
+          lines.push(
+            margin === null
+              ? `${p.donor}: arrives in about ${p.hoursToArrival} h; no stockout is projected, so a delay mainly postpones rebuilding safety stock.`
+              : margin > 0
+                ? `${p.donor}: arrives in about ${p.hoursToArrival} h, about ${margin} h before the pessimistic stockout. A delay longer than that means it arrives after the stockout and only reduces the shortfall. Approval deadline: ${p.approvalDeadline.replace(/_/g, " ")}.`
+                : `${p.donor}: arrives in about ${p.hoursToArrival} h, already after the pessimistic stockout; it reduces the shortfall but cannot prevent it.`,
+          );
+        }
+        lines.push("Sandbox shows modelled outcomes for supplier delays and closed routes.");
+        links.set("/sandbox", { label: "Sandbox", href: "/sandbox" });
+        break;
+      }
+      default: {
+        lines.push(forecastLine);
+        const dm = fc.demandModel as { chosen: string; reason: string } | null;
+        if (dm) lines.push(`Demand method: ${dm.chosen}. ${dm.reason}`);
+        const counted = (fc.incomingCounted as { quantity: number }[]) ?? [];
+        if (counted.length)
+          lines.push(
+            `Confirmed incoming supply counted: ${counted.reduce((n, c) => n + c.quantity, 0)} units.`,
+          );
+        lines.push(transfersLine);
+        if (r.limitation) lines.push(String(r.limitation));
+        if (rejected.length)
+          lines.push(
+            `${rejected.length} other donor(s) were rejected; ask "why were other donors rejected" for the reasons.`,
+          );
+        lines.push(procurementLine());
+        if (intent === "explain")
+          lines.push(
+            "Each figure links to its record below: the forecast, the Lifeline plan with its constraint checks, and the Source recommendation.",
+          );
+      }
+    }
+  }
+
+  function facilityAnswer(f: { code: string; name: string }) {
+    if (intent === "expiry") {
+      expiryLines(f.code, f.name);
+      return;
+    }
+    const s = consult("find_shortages", { facility: f.code });
+    const items =
+      (s.items as {
+        medicineName: string;
+        severity: string;
+        pessimisticStockoutInDays: number | null;
+      }[]) ?? [];
+    lines.push(
+      items.length
+        ? `${f.name}: ${s.total} medicine(s) projected to run short within 28 days. Most urgent: ${items
+            .slice(0, 5)
+            .map((i) => `${i.medicineName} (${i.severity}, ${atRisk(i.pessimisticStockoutInDays)})`)
+            .join("; ")}.`
+        : `${f.name}: no medicine is projected to run short within 28 days.`,
+    );
+    if (intent === "procurement") {
+      const orders = ctx.procurement.filter(
+        (i) => i.pair.facility.code === f.code && i.recommendation.urgency !== "planned",
+      );
+      lines.push(
+        orders.length
+          ? `Urgent orders recommended: ${orders
+              .slice(0, 5)
+              .map(
+                (i) =>
+                  `${i.recommendation.quantity} ${i.pair.medicine.unit}s of ${i.pair.medicine.name} (${i.recommendation.urgency.replace(/_/g, " ")})`,
+              )
+              .join("; ")}.`
+          : "No urgent order is recommended for this facility.",
+      );
+      links.set("/source", { label: "Source", href: "/source" });
+    } else if (items.length) {
+      lines.push(
+        `Ask about one of them, for example "Why is ${items[0]!.medicineName.toLowerCase()} running out at ${f.name}?"`,
+      );
+    }
+  }
+
+  function expiryLines(facilityCode?: string, facilityName?: string) {
+    const e = consult("get_expiry_exposure", facilityCode ? { facility: facilityCode } : {});
+    const items =
+      (e.items as { facility: string; medicine: string; unitsExpectedToExpireUnused: number }[]) ??
+      [];
+    const rescue =
+      (e.rescueOpportunities as {
+        facility: string;
+        medicine: string;
+        unitsAtRisk: number;
+        rescuableUnits: number;
+        expiry: string;
+        to: { facility: string; quantity: number }[];
+      }[]) ?? [];
+    const where = facilityName ? ` at ${facilityName}` : "";
+    lines.push(
+      items.length
+        ? `Projected to expire unused within 28 days${where}: ${items
             .slice(0, 5)
             .map((i) => `${i.unitsExpectedToExpireUnused} ${i.medicine} at ${i.facility}`)
             .join("; ")}.`
-        : "No stock is projected to expire unused within 28 days.",
+        : `No stock${where} is projected to expire unused within 28 days.`,
     );
-  } else {
+    lines.push(
+      rescue.length
+        ? `Within ${e.rescueLookaheadDays} days: ${rescue
+            .slice(0, 5)
+            .map(
+              (o) =>
+                `${o.unitsAtRisk} ${o.medicine} at ${o.facility} (expires ${o.expiry})${o.rescuableUnits > 0 ? `, of which ${o.rescuableUnits} can be transferred to ${o.to.map((t) => t.facility).join(" and ")} and used in time` : ", with no facility able to use it in time"}`,
+            )
+            .join("; ")}. These transfers are proposals until approved.`
+        : `Nothing${where} is projected to expire unused within ${e.rescueLookaheadDays} days.`,
+    );
+  }
+
+  function networkAnswer() {
+    if (intent === "expiry") {
+      expiryLines();
+      return;
+    }
+    if (intent === "procurement") {
+      const urgent = ctx.procurement
+        .filter((i) => i.recommendation.urgency !== "planned")
+        .sort(
+          (a, b) =>
+            (a.recommendation.urgency === "emergency" ? -1 : 0) -
+            (b.recommendation.urgency === "emergency" ? -1 : 0),
+        );
+      const emergencies = urgent.filter((i) => i.recommendation.urgency === "emergency").length;
+      lines.push(
+        urgent.length
+          ? `${urgent.length} orders are needed urgently after proposed transfers, ${emergencies} of them emergencies (normal supply arrives after the stockout): ${urgent
+              .slice(0, 5)
+              .map(
+                (i) =>
+                  `${i.recommendation.quantity} ${i.pair.medicine.unit}s of ${i.pair.medicine.name} for ${i.pair.facility.name} (${i.recommendation.urgency.replace(/_/g, " ")})`,
+              )
+              .join("; ")}.`
+          : "No urgent order is needed after the proposed transfers.",
+        "Quantities assume the proposed transfers are approved; they are recommendations, not orders.",
+      );
+      links.set("/source", { label: "Source", href: "/source" });
+      return;
+    }
+    if (intent === "delay") {
+      // The proposals with the least time to spare between arrival and the pessimistic stockout.
+      const tight = ctx.plan.recipients
+        .flatMap((r) =>
+          r.proposals.map((p) => ({
+            p,
+            margin:
+              p.recipientBefore.pessimistic.stockoutDay === null
+                ? null
+                : p.recipientBefore.pessimistic.stockoutDay * 24 - p.timing.totalHours,
+          })),
+        )
+        .filter(
+          (x): x is { p: (typeof x)["p"]; margin: number } => x.margin !== null && x.margin > 0,
+        )
+        .sort((a, b) => a.margin - b.margin)
+        .slice(0, 3);
+      lines.push(
+        tight.length
+          ? `The transfers most sensitive to delay: ${tight
+              .map(
+                (x) =>
+                  `${x.p.medicine.name} from ${x.p.donor.name} to ${x.p.recipient.name}, about ${Math.round(x.margin)} h to spare before the pessimistic stockout`,
+              )
+              .join(
+                "; ",
+              )}. A delay beyond that margin turns a prevented stockout into a reduced shortfall.`
+          : "No proposed transfer arrives before a projected stockout, so delays do not change which stockouts are prevented.",
+        "Name a shortage for its full timing, or open Sandbox for modelled supplier delays and closed routes.",
+      );
+      links.set("/sandbox", { label: "Sandbox", href: "/sandbox" });
+      return;
+    }
+    if (intent === "supply" || intent === "rejected" || intent === "explain") {
+      lines.push(
+        'Which shortage do you mean? Name a medicine and a facility, for example: "Which facility can supply ceftriaxone to Sonpur?"',
+      );
+    }
     const o = consult("get_network_overview");
     const urgent =
       (o.mostUrgent as {
@@ -436,13 +813,4 @@ export function deterministicAnswer(
           .join("; ")}.`,
       );
   }
-  if (ctx.snapshot.workspace === "exploration") lines.push("All figures come from simulated data.");
-  return {
-    mode: "deterministic",
-    model: null,
-    answer: lines.join("\n\n"),
-    notice: `Deterministic summary. ${reason}`,
-    toolsUsed,
-    links: [...links.values()],
-  };
 }

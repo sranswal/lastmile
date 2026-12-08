@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { Assessment } from "../../domain/assess";
-import { REJECTION_NATURE, type RedistributionPlan } from "../../domain/redistribution";
+import {
+  REJECTION_NATURE,
+  RESCUE_LOOKAHEAD_DAYS,
+  type RedistributionPlan,
+  type RescueOpportunity,
+} from "../../domain/redistribution";
 import { can, type Actor } from "../auth/permissions";
 import type { NetworkSnapshot, PairAssessment } from "../analytics/network";
 import type { ProcurementItem } from "../analytics/procurement";
@@ -21,6 +26,8 @@ export interface ToolContext {
   plan: RedistributionPlan;
   procurement: ProcurementItem[];
   transfers: TransferSummary[];
+  /** Expiry rescue matches over the rescue look-ahead (the Rescue page). Optional for callers without it. */
+  rescue?: RescueOpportunity[];
 }
 
 export interface ToolResult {
@@ -455,7 +462,8 @@ export const TOOLS: ToolDefinition<never>[] = [
   },
   {
     name: "get_expiry_exposure",
-    description: "Stock projected to expire before it can be used, optionally for one facility.",
+    description:
+      "Stock projected to expire before it can be used: within the 28-day forecast horizon, and batches at risk over the rescue look-ahead with any transfer that would use them in time. Optionally for one facility.",
     args: z.object({ facility: z.string().max(120).optional() }).strict(),
     parameters: { type: "object", properties: { facility: { type: "string" } } },
     run: (ctx: ToolContext, args: { facility?: string }) => {
@@ -474,10 +482,28 @@ export const TOOLS: ToolDefinition<never>[] = [
             unitsExpectedToExpireUnused: r1(p.assessment.expiryLossUnits),
             expiredUnitsOnHand: p.assessment.stock.expired,
           })),
+          rescueLookaheadDays: RESCUE_LOOKAHEAD_DAYS,
+          rescueOpportunities: (ctx.rescue ?? [])
+            .filter((o) => !f || o.batch.facility.id === f.id)
+            .slice(0, MAX_ITEMS)
+            .map((o) => ({
+              facility: o.batch.facility.name,
+              medicine: o.batch.medicine.name,
+              batch: o.batch.batchNumber,
+              expiry: o.batch.expiryDate,
+              unitsAtRisk: r1(o.batch.unitsAtRisk),
+              rescuableUnits: r1(o.rescuedUnits),
+              stillAtRiskUnits: r1(o.unmatchedUnits),
+              to: o.proposals.map((t) => ({ facility: t.recipient.name, quantity: t.quantity })),
+              status: "proposed, not approved",
+            })),
         },
-        links: rows
-          .slice(0, 5)
-          .map((p) => ({ label: `${p.medicine.name} at ${p.facility.name}`, href: pairHref(p) })),
+        links: [
+          ...rows
+            .slice(0, 5)
+            .map((p) => ({ label: `${p.medicine.name} at ${p.facility.name}`, href: pairHref(p) })),
+          { label: "Rescue", href: "/rescue" },
+        ],
       };
     },
   },

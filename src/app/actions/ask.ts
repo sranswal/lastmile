@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { askLastmile, type AssistantAnswer, type Turn } from "@/server/ai/assistant";
 import { createGeminiClient, geminiConfig } from "@/server/ai/gemini";
-import { getPlan, getProcurement, getSnapshot } from "@/server/analytics/load";
+import { getPlan, getProcurement, getRescue, getSnapshot } from "@/server/analytics/load";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { listTransfers } from "@/server/transfers/queries";
@@ -47,13 +47,14 @@ export async function askAction(input: {
       links: [],
     };
   }
-  const [snapshot, plan, procurement, transfers] = await Promise.all([
+  const [snapshot, plan, procurement, transfers, rescue] = await Promise.all([
     getSnapshot(),
     getPlan(),
     getProcurement(),
     listTransfers(getPool(), actor.workspace),
+    getRescue(),
   ]);
-  const ctx = { actor, snapshot, plan, procurement, transfers };
+  const ctx = { actor, snapshot, plan, procurement, transfers, rescue };
   if (actor.guest) {
     // Guests never reach Gemini, so they cannot consume the deployment's model quota.
     if (!allowRate(`guest-ask:${actor.userId}`, GUEST_LIMITS.questionsPerMinute, 60_000))
