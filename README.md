@@ -27,9 +27,10 @@
 
 ---
 
-## The challenge
+## Chosen vertical and challenge
 
-**The Last-Mile Healthcare Crisis: Preventing Essential Medicine Stockouts Before They Happen.**
+**Vertical:** Healthcare Supply-Chain Intelligence (our descriptive label).
+**Challenge:** The Last-Mile Healthcare Crisis: Preventing Essential Medicine Stockouts Before They Happen.
 
 Facilities run out of essential medicines while the same medicines sit unused, or expire, at facilities nearby. Stock visibility is fragmented, ordering is reactive, approvals are slow, and nobody has a shared view of what will run out next. The smallest, most remote facilities are hit first.
 
@@ -97,7 +98,9 @@ flowchart LR
 4. **Rescue and procure.** Expiring batches are matched to facilities that will use them. Orders cover only what remains, and an order is flagged as an emergency when normal lead time is too slow.
 5. **Approve and verify.** People submit, approve, dispatch, receive, and reconcile. Approval re-checks every constraint and reserves stock in one transaction, and nobody approves their own request.
 
-Every figure comes from deterministic services; the assistant only explains them. The details, including the benchmarks, are in [docs/methodology.md](docs/methodology.md).
+6. **Explain.** Ask Lastmile answers from the same figures through read-only tools (forecast, redistribution options with rejected donors, procurement, shortages, expiry and rescue). Its context comes from the server session, never from the conversation: the workspace, whether the data is synthetic, the reference date, and the user's roles and facility. "My facility" resolves to the user's own facility, and follow-ups ("why was another donor rejected?", "what if this transfer is delayed?") refer to the shortage discussed. It refuses to act ("approve the transfer"), stays inside the user's workspace, and asks which facility is meant when a question is ambiguous. With Gemini enabled, the model writes the answer from tool results and figures stated without a tool call are rejected. Without Gemini, a labelled deterministic summary answers from the same tools.
+
+Every figure comes from deterministic services; the assistant only explains them. The challenge's illustrative example (Medicine X short at Facility A, surplus at Facility B partly expiring) is reproduced with stated assumptions in [`tests/unit/official-example.test.ts`](tests/unit/official-example.test.ts). The details, including the benchmarks, are in [docs/methodology.md](docs/methodology.md).
 
 ## Architecture
 
@@ -172,10 +175,11 @@ Integration and browser tests use a separate database whose name must end in `_t
 - **Operational defaults, not clinical standards.** Criticality tiers, safety stock, horizons, expiry buffers, and score weights are configurable policy values that need operational and pharmaceutical validation.
 - **Forecasts are simple and transparent.** On the stable synthetic network a fixed 90-day mean has slightly lower pooled WAPE than the adaptive selection (2.50% against 2.65% on one held-out network). The adaptive method is used because it responds to demand changes and penalizes under-forecasting. The pessimistic estimate is a normal approximation, not a calibrated probability.
 - **Heuristic redistribution.** Plans are constraint-checked heuristics, not a proven-optimal solver; Sandbox reports where a simpler strategy does as well or better.
-- **Supply estimates.** Lead times, travel times, and route availability come from the records, not live tracking. Proposed transfers never count as supply until they are approved.
+- **Demand, replenishment, and transport assumptions.** Consumption history is the only demand signal: days when stock ran out count as a lower bound on demand, days with no record are excluded, and day-of-week effects are not modelled. Supplier lead times, travel times, transport costs, and route availability are estimates from the records, not live tracking. Only confirmed orders and approved transfers count as incoming supply; proposed transfers never do until they are approved.
 - **People decide.** LASTMILE recommends; every transfer and order needs an authorized person.
 - **Ask Lastmile.** Live Gemini generation has not been verified (the last check returned `UNAVAILABLE`), so production runs with Gemini disabled and answers with a labelled deterministic summary from the same read-only tools.
-- **Hosting limits.** On Vercel Hobby, guest scenario runs are disabled (precomputed results are shown instead), and rate limits are held per server instance.
+- **Read-only demo.** The public demo is a signed, two-hour guest session on an in-memory copy of the synthetic network. It cannot change records, submit or approve transfers, place orders, change policy, manage members, export or import data, run new scenarios, or reach Gemini; the server enforces each restriction.
+- **Hosting limits.** On Vercel Hobby (free tier), guest scenario runs are disabled (precomputed results are shown instead), rate limits are held per server instance, and Neon runs on free compute.
 - **Dependency advisory.** `pnpm audit --prod` reports advisories in `@grpc/grpc-js` 1.9.16, pinned by the Firebase SDK's Firestore module, which LASTMILE never imports or bundles.
 - **Not clinical software.** Supply-chain decision support only; no patient information, no clinical validation, and no regulatory compliance claimed.
 
