@@ -9,6 +9,8 @@ export interface ShellUser {
   roles: string[];
   /** ISO time a guest session ends; null for members. */
   guestUntil?: string | null;
+  /** Synthetic data only: the date the dataset describes and figures are evaluated at. */
+  referenceDate?: string | null;
 }
 
 const WORKSPACE_LABEL: Record<string, string> = {

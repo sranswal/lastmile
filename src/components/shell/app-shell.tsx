@@ -1,10 +1,15 @@
 import { BrandMark } from "@/components/brand/brand-mark";
 import Link from "next/link";
+import { fmtDate } from "@/lib/format";
 import { MobileNav } from "./mobile-nav";
 import { NavLinks } from "./nav-links";
 import { UserPanel, type ShellUser } from "./user-panel";
 
 export function AppShell({ children, user }: { children: React.ReactNode; user: ShellUser }) {
+  // Synthetic datasets describe a fixed day; say so, so dated figures are never mistaken for today.
+  const asOf = user.referenceDate
+    ? `, described as of its reference date ${fmtDate(user.referenceDate)} (not today)`
+    : "";
   return (
     <div className="min-h-dvh overflow-x-clip md:grid md:grid-cols-[17rem_1fr]">
       <a
@@ -35,7 +40,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
       <div className="min-w-0">
         {user.guestUntil ? (
           <p className="no-print border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-center text-xs text-warning md:px-8">
-            Guest exploration: a simulated network, read only. Nothing you do is saved, and no
+            Guest exploration: a synthetic network{asOf}, read only. Nothing you do is saved, and no
             operational records are reachable.{" "}
             <Link href="/sign-in" className="underline">
               Healthcare staff sign in here
@@ -43,7 +48,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
           </p>
         ) : user.workspace !== "operational" ? (
           <p className="no-print border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-center text-xs text-warning md:px-8">
-            Exploration workspace: all facilities, stock, and history here are simulated and
+            Exploration workspace: all facilities, stock, and history here are synthetic{asOf} and
             isolated from operational records.
           </p>
         ) : null}

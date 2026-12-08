@@ -1,6 +1,9 @@
-import type { Scenario } from "./sandbox";
+import { WAREHOUSE_TOKEN, type Scenario } from "./sandbox";
 
-/** Ready-made crisis scenarios for the simulated network. Each runs through the real engines. */
+/**
+ * Ready-made crisis scenarios for a simulated network. Each runs through the real engines. They
+ * name medicines by code and the district store by token, so they apply to any simulated network.
+ */
 export const PRESETS: { id: string; title: string; description: string; scenario: Scenario }[] = [
   {
     id: "oxytocin-surge",
@@ -44,13 +47,14 @@ export const PRESETS: { id: string; title: string; description: string; scenario
   {
     id: "cold-chain-failure",
     title: "Cold-chain supplier failure",
-    description: "Insulin and oxytocin orders are cancelled, and the hub loses 30% of its insulin.",
+    description:
+      "Insulin and oxytocin orders are cancelled, and the district store loses 30% of its insulin.",
     scenario: {
       name: "Cold-chain supplier failure",
       events: [
         { type: "supplier_failure", medicine: "INS" },
         { type: "supplier_failure", medicine: "OXY" },
-        { type: "inventory_loss", facility: "SIM-HUB", medicine: "INS", fraction: 0.3 },
+        { type: "inventory_loss", facility: WAREHOUSE_TOKEN, medicine: "INS", fraction: 0.3 },
       ],
       horizonDays: 28,
       paths: 50,
@@ -59,13 +63,13 @@ export const PRESETS: { id: string; title: string; description: string; scenario
   },
   {
     id: "hub-cut-off",
-    title: "District hub cut off",
+    title: "District store cut off",
     description:
-      "All routes to and from the district medicine hub close, and only 5 transfers can be run.",
+      "All routes to and from the district store close, and only 5 transfers can be run.",
     scenario: {
-      name: "District hub cut off",
+      name: "District store cut off",
       events: [
-        { type: "route_closure", facility: "SIM-HUB" },
+        { type: "route_closure", facility: WAREHOUSE_TOKEN },
         { type: "transfer_capacity", maxTransfers: 5 },
       ],
       horizonDays: 28,

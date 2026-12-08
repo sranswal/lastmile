@@ -7,6 +7,7 @@ import { guestScenariosEnabled } from "@/server/auth/guest";
 import { requireActor } from "@/server/auth/session";
 import { getPool } from "@/server/db/pool";
 import { PRESETS } from "@/server/analytics/sandbox-presets";
+import { SHOWCASE } from "@/server/analytics/showcase";
 import { deploymentScenarioLimits } from "@/server/analytics/scenario-input";
 import { RunButton } from "@/components/sandbox/run-button";
 
@@ -69,6 +70,44 @@ export default async function SandboxPage({
         </p>
       ) : null}
 
+      {actor.guest ? (
+        <section aria-labelledby="showcase-heading" className="mb-8">
+          <h2
+            id="showcase-heading"
+            className="mb-1 font-display text-lg font-semibold text-forest-900"
+          >
+            Precomputed scenarios
+          </h2>
+          <p className="mb-3 text-sm text-slate-600">
+            Each crisis was run in advance through the Sandbox engine on this exact synthetic
+            network, comparing no intervention, redistribution, procurement, and both. Results load
+            instantly and are labelled as precomputed.
+          </p>
+          <ul className="grid gap-3 md:grid-cols-2">
+            {SHOWCASE.scenarios.map((s) => {
+              const base = s.result.strategies.find((x) => x.id === "baseline");
+              const both = s.result.strategies.find((x) => x.id === "combined");
+              return (
+                <li key={s.id} className="rounded-panel border border-line bg-surface p-4">
+                  <h3 className="font-display text-base font-semibold text-forest-900">
+                    <Link href={`/sandbox/showcase/${s.id}`} className="underline">
+                      {s.title}
+                    </Link>
+                  </h3>
+                  <p className="text-sm text-slate-600">{s.description}</p>
+                  {base && both ? (
+                    <p className="tabular mt-2 text-sm">
+                      Stockout days: {base.stockoutDays} with no intervention, {both.stockoutDays}{" "}
+                      with redistribution then procurement.
+                    </p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
       <section aria-labelledby="custom-heading" id="custom" className="mb-8">
         <h2 id="custom-heading" className="mb-2 font-display text-lg font-semibold text-forest-900">
           Build a scenario
@@ -82,9 +121,9 @@ export default async function SandboxPage({
           </p>
         ) : guestRunsOff ? (
           <p className="rounded-panel border border-line bg-surface p-4 text-sm text-slate-600">
-            Scenario runs are available to signed-in members on this deployment. As a guest you can
-            explore forecasts, transfer plans, expiry rescue, and procurement for the simulated
-            network.
+            Building and running your own scenarios is available to signed-in members on this
+            deployment. As a guest, open the precomputed scenarios above to see each strategy&apos;s
+            modelled outcome.
           </p>
         ) : (
           <Form

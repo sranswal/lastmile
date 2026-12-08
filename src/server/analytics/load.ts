@@ -4,8 +4,13 @@ import { getPool } from "../db/pool";
 import { currentWorkspace } from "../workspace";
 import { assessRecords, loadNetworkSnapshot } from "./network";
 import { DEFAULT_POLICY } from "../../domain/policy";
-import { todayUtc } from "../../lib/dates";
 import { simulatedRecords } from "../../seed/memory";
+import {
+  AARANYA,
+  DATASET_REFERENCE_AT,
+  DATASET_REFERENCE_DATE,
+  DATASET_SEED,
+} from "../../seed/aaranya";
 import { GUEST_WORKSPACE } from "../auth/guest";
 import { planFromSnapshot } from "./plan";
 import { procurementFromSnapshot } from "./procurement";
@@ -47,19 +52,24 @@ function recordsKey(s: NetworkSnapshot): string {
 
 /** One snapshot per request, shared by every component that renders it. Requires a signed-in member. */
 /*
- * Guests see the simulated network built in memory from the seed, refreshed hourly. It never
- * touches the database, so guest activity cannot change any record and no two guests can affect
- * each other.
+ * Guests see the Aaranya dataset built in memory from the same generator, seed, and reference
+ * time as the exploration workspace's initial records, evaluated as of that reference time. It
+ * never touches the database, so guest activity cannot change any record and no two guests can
+ * affect each other. Because it is fixed, it is computed once per server instance.
  */
-let guestCache: { hour: number; snapshot: NetworkSnapshot } | null = null;
+let guestCache: NetworkSnapshot | null = null;
+export function guestRecords() {
+  return simulatedRecords(
+    DATASET_SEED,
+    DATASET_REFERENCE_DATE,
+    new Date(DATASET_REFERENCE_AT),
+    GUEST_WORKSPACE,
+    AARANYA,
+  );
+}
 function guestSnapshot(): NetworkSnapshot {
-  const now = new Date();
-  const hour = Math.floor(now.getTime() / 3_600_000);
-  if (guestCache?.hour !== hour) {
-    const records = simulatedRecords(20260101, todayUtc(now), now, GUEST_WORKSPACE);
-    guestCache = { hour, snapshot: assessRecords(records, DEFAULT_POLICY) };
-  }
-  return guestCache.snapshot;
+  guestCache ??= assessRecords(guestRecords(), DEFAULT_POLICY);
+  return guestCache;
 }
 
 export const getSnapshot = cache(async () => {
@@ -95,8 +105,14 @@ export const getScores = cache(async () => scoresFromSnapshot(await getSnapshot(
 /** The active workspace's settings, including its configured currency (or none). */
 export const getSettings = cache(async () => {
   const workspace = await currentWorkspace();
-  // The simulated figures are labelled USD, as in the exploration workspace.
-  if (workspace === GUEST_WORKSPACE) return { workspace, currency: "USD" };
+  // The guest network is the Aaranya dataset: synthetic INR costs, evaluated at its reference time.
+  if (workspace === GUEST_WORKSPACE)
+    return {
+      workspace,
+      currency: "INR",
+      referenceAt: new Date(DATASET_REFERENCE_AT),
+      dataset: null,
+    };
   return loadWorkspaceSettings(getPool(), workspace);
 });
 

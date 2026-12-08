@@ -71,7 +71,7 @@ test("a guest explores the simulated network without changing anything", async (
   await expect(nav.getByRole("link", { name: /Admin/ })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: /Members/ })).toHaveCount(0);
 
-  await page.goto("/foresight/SIM-CHC1/OXY");
+  await page.goto("/foresight/AAR-CHC1/OXY");
   await expect(page.getByRole("img", { name: /Projected usable inventory/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "Batches on hand" })).toBeVisible();
 

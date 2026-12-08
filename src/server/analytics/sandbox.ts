@@ -110,6 +110,9 @@ export interface SandboxResult {
   notes: string[];
 }
 
+/** Scenario facility placeholder for the network's district store (its regional warehouse). */
+export const WAREHOUSE_TOKEN = "@warehouse";
+
 export const SCENARIO_LIMITS = {
   maxEvents: 8,
   maxPaths: 200,
@@ -139,6 +142,11 @@ export function applyScenario(
     routes: src.routes.map((x) => ({ ...x })),
   };
   const fid = new Map(r.facilities.map((f) => [f.code, f.id]));
+  // "@warehouse" names the network's district store, so presets work on any simulated network.
+  const store = r.facilities.find((f) => f.type === "regional_warehouse");
+  events = events.map((e) =>
+    "facility" in e && e.facility === WAREHOUSE_TOKEN && store ? { ...e, facility: store.code } : e,
+  );
   const demandMultiplier = new Map<string, number>();
   let maxTransfers: number | null = null;
   const pairKeys = () => [...new Set([...r.batches.keys(), ...r.observations.keys()])];
