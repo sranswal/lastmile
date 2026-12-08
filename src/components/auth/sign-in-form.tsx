@@ -13,6 +13,7 @@ import {
   type User,
   type UserCredential,
 } from "firebase/auth";
+import { Eye, EyeOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clientAuth } from "@/lib/firebase-client";
@@ -61,6 +62,7 @@ export function SignInForm({ invitation }: { invitation?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   // An unverified account stays signed in to Firebase in this tab only so a link can be resent.
   const [unverified, setUnverified] = useState<User | null>(null);
   const [cooldown, setCooldown] = useState(0);
@@ -92,7 +94,7 @@ export function SignInForm({ invitation }: { invitation?: string }) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       throw new Error(body.error ?? "Sign-in failed");
     }
-    router.replace("/");
+    router.replace("/pulse");
     router.refresh();
   }
 
@@ -220,8 +222,37 @@ export function SignInForm({ invitation }: { invitation?: string }) {
   }
 
   const creating = mode === "create";
+  const google = (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() =>
+        void run(
+          async () => finish(await signInWithPopup(await clientAuth(), new GoogleAuthProvider())),
+          "Sign-in failed.",
+        )
+      }
+      className="flex w-full items-center justify-center gap-2.5 rounded-control border border-line bg-white px-4 py-2.5 font-semibold text-ink shadow-sm transition-colors hover:border-forest-700 disabled:opacity-60"
+    >
+      <GoogleLogo />
+      Continue with Google
+    </button>
+  );
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {creating ? (
+        <div>
+          <h2 className="font-display text-lg font-semibold text-forest-900">Create an account</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Then request access. An administrator approves what you can see.
+          </p>
+        </div>
+      ) : null}
+      {google}
+      <div className="flex items-center gap-3 text-xs text-slate-600">
+        <span className="h-px flex-1 bg-line" /> or with email{" "}
+        <span className="h-px flex-1 bg-line" />
+      </div>
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -277,35 +308,56 @@ export function SignInForm({ invitation }: { invitation?: string }) {
             className={input}
           />
         </label>
-        <label className="block text-sm">
-          <span className="font-semibold">Password</span>
-          <input
-            type="password"
-            autoComplete={creating ? "new-password" : "current-password"}
-            required
-            minLength={creating ? 8 : undefined}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={input}
-          />
-        </label>
-        {creating ? (
-          <p className="text-xs text-slate-600">
-            At least 8 characters. Creating an account does not give access to any records: you then
-            accept an invitation or request access.
-          </p>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setMode("reset");
-              setError(null);
-            }}
-            className="text-xs font-semibold text-forest-800 underline"
-          >
-            Forgot password?
-          </button>
-        )}
+        <div className="text-sm">
+          <div className="flex items-baseline justify-between">
+            <label htmlFor="password" className="font-semibold">
+              Password
+            </label>
+            {creating ? null : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("reset");
+                  setError(null);
+                }}
+                className="text-xs font-semibold text-forest-800 hover:underline"
+              >
+                Forgot password?
+              </button>
+            )}
+          </div>
+          <div className="relative mt-1">
+            <input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete={creating ? "new-password" : "current-password"}
+              required
+              minLength={creating ? 8 : undefined}
+              aria-describedby={creating ? "password-hint" : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-control border border-line bg-white py-2 pl-3 pr-11"
+            />
+            <button
+              type="button"
+              aria-pressed={showPassword}
+              aria-label="Show password"
+              onClick={() => setShowPassword((v) => !v)}
+              className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-control text-slate-600 hover:text-forest-900"
+            >
+              {showPassword ? (
+                <EyeOff aria-hidden className="size-4" />
+              ) : (
+                <Eye aria-hidden className="size-4" />
+              )}
+            </button>
+          </div>
+          {creating ? (
+            <p id="password-hint" className="mt-1 text-xs text-slate-600">
+              At least 8 characters.
+            </p>
+          ) : null}
+        </div>
         {errorBox}
         <button type="submit" disabled={busy} className={primary}>
           {busy
@@ -317,22 +369,6 @@ export function SignInForm({ invitation }: { invitation?: string }) {
               : "Sign in"}
         </button>
       </form>
-      <div className="flex items-center gap-3 text-xs text-slate-600">
-        <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
-      </div>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          void run(
-            async () => finish(await signInWithPopup(await clientAuth(), new GoogleAuthProvider())),
-            "Sign-in failed.",
-          )
-        }
-        className="w-full rounded-control border border-forest-900 bg-white px-4 py-2 font-semibold text-forest-900 hover:bg-forest-100 disabled:opacity-60"
-      >
-        Continue with Google
-      </button>
       <p className="text-center text-sm text-slate-600">
         {creating ? "Already have an account? " : "New to LASTMILE? "}
         <button
@@ -347,5 +383,29 @@ export function SignInForm({ invitation }: { invitation?: string }) {
         </button>
       </p>
     </div>
+  );
+}
+
+/** Google's multicolour "G", drawn inline so sign-in makes no third-party image request. */
+function GoogleLogo() {
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden focusable="false" className="size-[18px]">
+      <path
+        fill="#4285F4"
+        d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62Z"
+      />
+      <path
+        fill="#34A853"
+        d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M3.97 10.72A5.41 5.41 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58Z"
+      />
+    </svg>
   );
 }

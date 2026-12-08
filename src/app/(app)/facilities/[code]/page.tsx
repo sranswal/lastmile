@@ -37,7 +37,7 @@ export default async function FacilityPage({ params }: { params: Promise<{ code:
   return (
     <>
       <nav aria-label="Breadcrumb" className="mb-2 text-xs text-slate-600">
-        <Link href="/" className="underline">
+        <Link href="/pulse" className="underline">
           Pulse
         </Link>{" "}
         / {facility.name}

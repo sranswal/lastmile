@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 test.describe("Pulse command center", () => {
   test("shows metrics and a prioritized queue computed from records", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/pulse");
     await expect(page.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible();
     await expect(page.getByText("Simulated", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Facilities monitored")).toBeVisible();
@@ -20,22 +20,25 @@ test.describe("Pulse command center", () => {
   });
 
   test("raises life-saving alerts independently of facility ratings", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/pulse");
     const alerts = page.getByRole("region", {
       name: "Life-saving medicines needing immediate attention",
     });
     await expect(alerts).toBeVisible();
-    await expect(alerts.getByText(/Insulin human/)).toBeVisible();
+    await expect(alerts.getByRole("link").first()).toBeVisible();
+    // The full life-saving list (Pulse shows the most urgent first) includes the insulin shortage.
+    await page.goto("/foresight?tier=1&risk=at-risk");
+    await expect(page.getByRole("link", { name: /Insulin human/ }).first()).toBeVisible();
   });
 
   test("flags the facility whose inventory report is stale", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/pulse");
     const row = page.getByRole("row", { name: /Elmstead/ });
     await expect(row.getByText(/Stale/)).toBeVisible();
   });
 
   test("drills down from the queue to the forecast with evidence and method", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/pulse");
     await page.waitForLoadState("networkidle");
     await page.getByRole("link", { name: "Oxytocin injection" }).first().click();
     await expect(page).toHaveURL(/\/foresight\/SIM-.*\/OXY$/);
@@ -63,7 +66,7 @@ test.describe("Pulse command center", () => {
     for (const text of await rows.allInnerTexts()) expect(text).toContain("Lakeside");
   });
 
-  for (const path of ["/", "/foresight", "/foresight/SIM-CHC1/OXY"]) {
+  for (const path of ["/pulse", "/foresight", "/foresight/SIM-CHC1/OXY"]) {
     test(`has no detectable accessibility violations on ${path}`, async ({ page }) => {
       await page.goto(path);
       const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();

@@ -21,7 +21,7 @@ export function NavLinks({
           </p>
           <ul className="flex flex-col gap-0.5">
             {group.items.map(({ href, module, label, icon: Icon }) => {
-              const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+              const active = pathname.startsWith(href);
               return (
                 <li key={href}>
                   <Link

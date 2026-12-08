@@ -3,7 +3,7 @@ import { signIn, signOut } from "./helpers";
 
 test.describe("authentication and access", () => {
   test("redirects signed-out visitors to sign-in", async ({ page }) => {
-    for (const path of ["/", "/foresight", "/lifeline"]) {
+    for (const path of ["/pulse", "/foresight", "/lifeline"]) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/sign-in$/);
     }
@@ -12,7 +12,7 @@ test.describe("authentication and access", () => {
   test("rejects a wrong password", async ({ page }) => {
     await page.goto("/sign-in");
     await page.getByLabel("Email").fill("admin@lastmile.demo");
-    await page.getByLabel("Password").fill("not-the-password");
+    await page.getByLabel("Password", { exact: true }).fill("not-the-password");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(page).toHaveURL(/\/sign-in$/);
@@ -24,7 +24,7 @@ test.describe("authentication and access", () => {
     await expect(page.getByText("Read-only analyst").filter({ visible: true })).toBeVisible();
     await expect(page.getByText(/Exploration workspace/).first()).toBeVisible();
     await signOut(page);
-    await page.goto("/");
+    await page.goto("/pulse");
     await expect(page).toHaveURL(/\/sign-in$/);
   });
 

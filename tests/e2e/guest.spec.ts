@@ -24,8 +24,8 @@ async function counts() {
 }
 
 async function startGuest(page: Page) {
-  await page.goto("/sign-in");
-  await page.getByRole("button", { name: "Explore LASTMILE" }).click();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the demo" }).first().click();
   await expect(page.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
     timeout: 20_000,
   });
@@ -61,7 +61,9 @@ test("a guest explores the simulated network without changing anything", async (
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await startGuest(page);
-  await expect(page.getByText(/Guest exploration: a synthetic network.*read only/)).toBeVisible();
+  await expect(
+    page.getByText(/Read-only demo of a synthetic network, described as of its reference date/),
+  ).toBeVisible();
   await expect(
     page.getByRole("table", { name: "Predicted shortages ordered by urgency" }),
   ).toBeVisible();
@@ -114,7 +116,7 @@ test("a guest cannot reach member pages, exports, or operational records", async
     expect(r.status()).toBe(403);
   }
   // There is no workspace switcher and no way to select the operational workspace.
-  await page.goto("/");
+  await page.goto("/pulse");
   await expect(page.getByLabel("Workspace")).toHaveCount(0);
   await page
     .context()
@@ -127,6 +129,6 @@ test("a forged guest cookie is ignored", async ({ page, context }) => {
   await context.addCookies([
     { name: "lm_guest", value: "AAAAAAAAAAAAAAAA.9999999999999.forged", url: "http://localhost" },
   ]);
-  await page.goto("/");
+  await page.goto("/pulse");
   await expect(page).toHaveURL(/\/sign-in$/);
 });

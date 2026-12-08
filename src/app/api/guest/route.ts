@@ -37,7 +37,7 @@ export async function POST() {
     return back("/sign-in?guest=busy");
   const store = await cookies();
   // A guest session never coexists with a member session in the same browser.
-  if (store.get(SESSION_COOKIE)) return back("/");
+  if (store.get(SESSION_COOKIE)) return back("/pulse");
   const { token, expires } = issueGuestToken(secret);
   store.set(GUEST_COOKIE, token, {
     httpOnly: true,
@@ -46,7 +46,7 @@ export async function POST() {
     path: "/",
     expires,
   });
-  return back("/");
+  return back("/pulse");
 }
 
 /** Ends a guest session. */

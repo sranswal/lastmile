@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 
 /* Journey A: an anonymous visitor explores, follows the guided tour, and gets an explanation. */
 test("a guest follows the guided tour from detection to explanation", async ({ page }) => {
-  await page.goto("/sign-in");
-  await page.getByRole("button", { name: "Explore LASTMILE" }).click();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore the demo" }).first().click();
   await expect(page.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
     timeout: 60_000,
   });

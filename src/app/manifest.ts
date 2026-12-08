@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "LASTMILE: Predictive Medicine Security Network",
     short_name: "LASTMILE",
     description: "Medicine without gaps.",
-    start_url: "/",
+    start_url: "/pulse",
     display: "standalone",
     background_color: "#F7F8F2",
     theme_color: "#092D2B",

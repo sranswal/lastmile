@@ -10,7 +10,7 @@ test.describe("mobile navigation", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("shows content first and opens the navigation in an accessible drawer", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/pulse");
     const menu = page.getByRole("button", { name: "Menu" });
     await expect(menu).toBeVisible();
     // Content is reachable on the first screen; the sidebar is not in the way.
@@ -35,7 +35,7 @@ test.describe("mobile navigation", () => {
   });
 
   for (const path of [
-    "/",
+    "/pulse",
     "/lifeline",
     "/source",
     "/foresight/SIM-CHC1/OXY",
@@ -52,7 +52,7 @@ test.describe("mobile navigation", () => {
   }
 
   test("the open drawer has no detectable accessibility violations", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/pulse");
     await page.getByRole("button", { name: "Menu" }).click();
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(results.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 100)}`)).toEqual([]);

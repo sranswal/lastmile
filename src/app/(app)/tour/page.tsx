@@ -56,7 +56,7 @@ export default async function TourPage() {
       </ol>
       <div className="flex flex-wrap items-center gap-3">
         <StartTourButton steps={tour.steps} />
-        <Link href="/" className="text-sm font-semibold text-forest-800 underline">
+        <Link href="/pulse" className="text-sm font-semibold text-forest-800 underline">
           Skip the tour and explore freely
         </Link>
       </div>

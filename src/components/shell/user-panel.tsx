@@ -24,11 +24,11 @@ export function UserPanel({ user, idSuffix = "" }: { user: ShellUser; idSuffix?:
   if (user.guestUntil)
     return (
       <div className="border-t border-forest-800 px-4 py-3 text-xs text-forest-100">
-        <p className="font-semibold text-white">Guest exploration</p>
+        <p className="font-semibold text-white">Read-only demo</p>
         <p className="mt-0.5">
-          Simulated network, read only. Session ends {user.guestUntil.slice(11, 16)} UTC.
+          Synthetic network. Session ends {user.guestUntil.slice(11, 16)} UTC.
         </p>
-        <SignOutButton label="Leave guest session" />
+        <SignOutButton label="Exit demo" to="/" />
       </div>
     );
   return (

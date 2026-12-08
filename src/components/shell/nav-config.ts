@@ -18,7 +18,7 @@ export const NAV_GROUPS: NavGroup[] = [
     heading: "Monitor and act",
     items: [
       {
-        href: "/",
+        href: "/pulse",
         module: "Pulse",
         label: "Network command center",
         icon: MODULE_ICONS.pulse.icon,

@@ -124,19 +124,71 @@ export default async function PulsePage() {
       {simulated ? (
         <DismissibleTip id="exploration-intro" title="Exploring the synthetic network">
           <p>
-            This is a synthetic district health network: {snapshot.facilities.length} facilities and{" "}
-            {snapshot.medicines.length} essential medicines, so you can try LASTMILE without real
-            data. Nothing here affects operational records.
-          </p>
-          <p>
-            New here?{" "}
+            {snapshot.facilities.length} facilities and {snapshot.medicines.length} essential
+            medicines, all synthetic.{" "}
             <Link className="font-semibold underline" href="/tour">
               Take the guided tour
-            </Link>
-            : it follows one predicted shortage from this page through the forecast, the transfer
-            plan, expiry rescue, procurement, a crisis scenario, and an explanation.
+            </Link>{" "}
+            to follow one shortage from detection to an approved plan.
           </p>
         </DismissibleTip>
+      ) : null}
+
+      {summary.queue.length > 0 ? (
+        <section aria-labelledby="act-now" className="mb-6">
+          <h2 id="act-now" className="mb-2 font-display text-lg font-semibold text-forest-900">
+            Start here
+          </h2>
+          <ol className="grid gap-3 lg:grid-cols-3">
+            {summary.queue.slice(0, 3).map((p, i) => {
+              const a = p.assessment;
+              const s = interventions.get(`${p.facility.id}|${p.medicine.id}`);
+              return (
+                <li
+                  key={`${p.facility.id}-${p.medicine.id}`}
+                  className="flex flex-col rounded-panel border border-line bg-surface p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-forest-900 text-sm font-bold text-white">
+                      {i + 1}
+                    </span>
+                    <RiskBadge severity={a.severity} />
+                  </div>
+                  <p className="mt-3 font-display text-base font-semibold text-forest-900">
+                    {p.medicine.name}
+                  </p>
+                  <p className="text-sm text-slate-600">{p.facility.name}</p>
+                  <p className="mt-3 font-display text-2xl font-bold tabular text-forest-900">
+                    {a.pessimisticStockoutInDays === null
+                      ? "No stockout"
+                      : `${fmtDec(a.pessimisticStockoutInDays)} days`}
+                  </p>
+                  <p className="text-xs text-slate-600">to stockout (pessimistic)</p>
+                  <div className="mt-3 flex-1">
+                    {s ? (
+                      <StatusBadge severity={INTERVENTION_TONE[s.status]}>{s.label}</StatusBadge>
+                    ) : null}
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold">
+                    <Link
+                      className="text-forest-800 underline underline-offset-2"
+                      href={`/lifeline?q=${encodeURIComponent(p.facility.name)}`}
+                    >
+                      Open the plan
+                    </Link>
+                    <Link
+                      className="text-forest-800 underline underline-offset-2"
+                      href={`/foresight/${p.facility.code}/${p.medicine.code}`}
+                      aria-label={`Forecast for ${p.medicine.name} at ${p.facility.name}`}
+                    >
+                      Forecast
+                    </Link>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
       ) : null}
 
       {summary.tier1Alerts.length > 0 ? (
@@ -148,12 +200,10 @@ export default async function PulsePage() {
             Life-saving medicines needing immediate attention
           </h2>
           <p className="mt-1 text-xs text-slate-600">
-            Tier 1 medicines whose normal supplier-order window is closing or missed. Shown
-            regardless of any facility-level rating; the intervention column says whether a transfer
-            can still help.
+            Tier 1 medicines whose supplier-order window is closing or missed.
           </p>
           <ul className="mt-2 divide-y divide-critical/20">
-            {summary.tier1Alerts.map((p) => {
+            {summary.tier1Alerts.slice(0, 5).map((p) => {
               const s = interventions.get(`${p.facility.id}|${p.medicine.id}`);
               return (
                 <li
@@ -178,6 +228,16 @@ export default async function PulsePage() {
               );
             })}
           </ul>
+          {summary.tier1Alerts.length > 5 ? (
+            <p className="mt-2 text-xs">
+              <Link
+                className="font-semibold text-critical underline"
+                href="/foresight?tier=1&risk=at-risk"
+              >
+                {summary.tier1Alerts.length - 5} more life-saving alerts
+              </Link>
+            </p>
+          ) : null}
         </section>
       ) : null}
 
@@ -185,17 +245,17 @@ export default async function PulsePage() {
         <MetricCard
           label="Facilities monitored"
           value={summary.facilitiesMonitored}
-          hint={`${summary.pairsAssessed} facility-medicine pairs, ${unassessed} not assessable yet`}
+          hint={`${summary.pairsAssessed} medicine pairs · ${unassessed} too little history`}
         />
         <MetricCard
           label="Predicted stockouts"
           value={summary.predictedStockouts}
-          hint={`Within ${horizon} days (pessimistic estimate). ${summary.bySeverity.critical} critical, ${summary.bySeverity.high} high`}
+          hint={`Next ${horizon} d · ${summary.bySeverity.critical} critical, ${summary.bySeverity.high} high`}
         />
         <MetricCard
           label="Preventable by transfer"
           value={statusCounts.get("transfer_prevents") ?? 0}
-          hint={`${proposed} transfers proposed (${fmtInt(unitsProposed)} units). Conditional on approval; heuristic, not proven optimal`}
+          hint={`${proposed} transfers proposed, ${fmtInt(unitsProposed)} units · if approved`}
         />
         <MetricCard
           label="Need procurement or emergency supply"
@@ -204,27 +264,27 @@ export default async function PulsePage() {
             (statusCounts.get("emergency") ?? 0) +
             (statusCounts.get("transfer_partial") ?? 0)
           }
-          hint={`${urgentOrders.length} urgent orders, ${emergencies} needing an emergency route`}
+          hint={`${urgentOrders.length} urgent orders · ${emergencies} emergency`}
         />
         <MetricCard
           label={`Expiring unused, next ${expiry.nearTerm.horizonDays} d`}
           value={`${fmtInt(expiry.nearTerm.units)} units`}
-          hint={`${fmtInt(expiry.planning.units)} units within ${expiry.planning.horizonDays} d (see Rescue). Projected at expected demand`}
+          hint={`${fmtInt(expiry.planning.units)} units within ${expiry.planning.horizonDays} d`}
         />
         <MetricCard
           label="Expired on hand"
           value={`${fmtInt(expiry.expired.units)} units`}
-          hint="Already past expiry; never counted as usable"
+          hint="Never counted as usable"
         />
         <MetricCard
           label="Normal supplier window missed"
           value={summary.normalWindowMissed}
-          hint="A standard order cannot arrive before the stockout. Transfers may still help"
+          hint="Order arrives after the stockout"
         />
         <MetricCard
           label="Data quality issues"
           value={summary.dataQuality.staleFacilities.length + unassessed}
-          hint={`${summary.dataQuality.staleFacilities.length} stale ${summary.dataQuality.staleFacilities.length === 1 ? "facility" : "facilities"}, ${unassessed} ${unassessed === 1 ? "pair" : "pairs"} with too little history (risk unknown, not low)`}
+          hint={`${summary.dataQuality.staleFacilities.length} stale reports · ${unassessed} unknown-risk pairs`}
         />
       </dl>
 
@@ -273,7 +333,7 @@ export default async function PulsePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {summary.queue.slice(0, 20).map((p) => {
+                {summary.queue.slice(0, 10).map((p) => {
                   const a = p.assessment;
                   const s = interventions.get(`${p.facility.id}|${p.medicine.id}`);
                   return (
@@ -340,9 +400,9 @@ export default async function PulsePage() {
             </table>
           </div>
         )}
-        {summary.queue.length > 20 ? (
+        {summary.queue.length > 10 ? (
           <p className="mt-2 text-xs text-slate-600">
-            Showing 20 of {summary.queue.length}.{" "}
+            Showing 10 of {summary.queue.length}.{" "}
             <Link className="underline" href="/foresight?risk=at-risk">
               See all in Foresight
             </Link>

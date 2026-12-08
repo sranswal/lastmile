@@ -59,7 +59,7 @@ export function buildTour(
         {
           module: "Pulse",
           title: "See the network at a glance",
-          href: "/",
+          href: "/pulse",
           finding: `${atRisk.length} facility-medicine pairs are projected to run out within the forecast horizon.`,
         },
       ],
@@ -88,7 +88,7 @@ export function buildTour(
     {
       module: "Pulse",
       title: "Detect the shortage",
-      href: "/",
+      href: "/pulse",
       finding: `${atRisk.length} facility-medicine pairs are projected to run out within the horizon, ${tier1.length} of them life-saving (tier 1). The most instructive: ${med} at ${fac}, pessimistic stockout in ${days(a?.pessimisticStockoutInDays ?? null)}.`,
     },
     {

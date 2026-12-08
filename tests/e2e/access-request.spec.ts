@@ -14,7 +14,7 @@ const password = "lastmile-request-1";
 async function passwordSignIn(page: Page) {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
@@ -23,7 +23,7 @@ test("a new account must verify its email before any session is created", async 
   await page.getByRole("button", { name: "Create an account" }).click();
   await page.getByLabel("Your name").fill("Asha Verma");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Verify your email address" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Resend available in/ })).toBeDisabled();
@@ -61,7 +61,13 @@ test("a verified account without membership can request access", async ({ page, 
   // Nothing in the workspace is reachable while the request is pending.
   await page.goto("/lifeline");
   await expect(page).toHaveURL(/\/no-access$/);
-  await signOut(page);
+  // Switching to the demo ends the account session first; the demo never inherits it.
+  await page.getByRole("button", { name: "Sign out and explore the demo" }).click();
+  await expect(page.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByText(/Read-only demo of a synthetic network/)).toBeVisible();
+  expect((await page.context().cookies()).some((c) => c.name === "__session")).toBe(false);
 });
 
 test("an administrator approves with an explicit role and facility", async ({ page }) => {
@@ -80,6 +86,38 @@ test("an administrator approves with an explicit role and facility", async ({ pa
   await expect(page.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
     timeout: 20_000,
   });
+});
+
+test("disabling the account ends access on the next request, with the session still open", async ({
+  page,
+  browser,
+}) => {
+  await passwordSignIn(page);
+  await expect(page.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
+    timeout: 20_000,
+  });
+
+  const adminContext = await browser.newContext();
+  const admin = await adminContext.newPage();
+  await signIn(admin, "admin@lastmile.demo");
+  await admin.goto("/members");
+  admin.on("dialog", (d) => void d.accept());
+  await admin
+    .getByRole("row")
+    .filter({ hasText: email })
+    .getByRole("button", { name: "Disable account" })
+    .click();
+  await expect(
+    admin.getByRole("row").filter({ hasText: email }).getByText("Disabled"),
+  ).toBeVisible();
+  await adminContext.close();
+
+  // The requester's session cookie is still present, but nothing protected is served any more.
+  expect((await page.context().cookies()).some((c) => c.name === "__session")).toBe(true);
+  await page.goto("/lifeline");
+  await expect(page.getByRole("heading", { name: "Account disabled" })).toBeVisible();
+  const exported = await page.request.get("/api/export/inventory.csv");
+  expect([401, 403]).toContain(exported.status());
 });
 
 test("password reset never reveals whether an account exists", async ({ page }) => {

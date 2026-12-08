@@ -10,5 +10,5 @@ export async function switchWorkspace(form: FormData): Promise<void> {
   const workspace = String(form.get("workspace") ?? "");
   if (!user || !user.workspaces.includes(workspace)) redirect("/no-access");
   (await cookies()).set(WORKSPACE_COOKIE, workspace, sessionCookieOptions());
-  redirect("/");
+  redirect("/pulse");
 }

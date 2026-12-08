@@ -4,6 +4,7 @@ import { TourBar } from "@/components/tour/tour-bar";
 import { fmtDate } from "@/lib/format";
 import { MobileNav } from "./mobile-nav";
 import { NavLinks } from "./nav-links";
+import { SignOutButton } from "./sign-out-button";
 import { UserPanel, type ShellUser } from "./user-panel";
 
 export function AppShell({ children, user }: { children: React.ReactNode; user: ShellUser }) {
@@ -40,17 +41,20 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
       </aside>
       <div className="min-w-0">
         {user.guestUntil ? (
-          <p className="no-print border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-center text-xs text-warning md:px-8">
-            Guest exploration: a synthetic network{asOf}, read only. Nothing you do is saved, and no
-            operational records are reachable.{" "}
+          <div className="no-print flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-xs text-warning md:px-8">
+            <p>
+              <span className="font-semibold">Read-only demo</span> of a synthetic network{asOf}.
+              Nothing you do is saved.
+            </p>
             <Link href="/tour" className="font-semibold underline">
               Take the guided tour
-            </Link>{" "}
-            or{" "}
-            <Link href="/sign-in" className="underline">
-              sign in as healthcare staff
             </Link>
-          </p>
+            <SignOutButton
+              label="Exit demo"
+              to="/"
+              className="mt-0 font-semibold text-warning hover:text-forest-900"
+            />
+          </div>
         ) : user.workspace !== "operational" ? (
           <p className="no-print border-b border-warning/30 bg-warning-bg px-4 py-1.5 text-center text-xs text-warning md:px-8">
             Exploration workspace: all facilities, stock, and history here are synthetic{asOf} and

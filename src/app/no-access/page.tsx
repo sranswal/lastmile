@@ -3,6 +3,7 @@ import { withdrawAccessRequestAction } from "@/app/actions/access";
 import { RequestAccessForm } from "@/components/access/request-access-form";
 import { AuthFrame } from "@/components/auth/auth-frame";
 import { SignOutLink } from "@/components/auth/sign-out-link";
+import { SwitchToDemoButton } from "@/components/auth/switch-to-demo";
 import { ROLE_LABEL } from "@/lib/labels";
 import { listOwnRequests } from "@/server/auth/access-requests";
 import { guestAccessEnabled } from "@/server/auth/guest";
@@ -25,7 +26,7 @@ const WORKSPACE_LABEL = {
 export default async function NoAccessPage() {
   const { user, actor } = await getSession();
   if (!user) redirect("/sign-in");
-  if (actor) redirect("/");
+  if (actor) redirect("/pulse");
   if (user.status !== "active") {
     return (
       <AuthFrame title="Account disabled">
@@ -33,7 +34,9 @@ export default async function NoAccessPage() {
           This account has been disabled. If you think this is a mistake, contact the person who
           gave you access.
         </p>
-        <SignOutLink />
+        <div className="mt-4">
+          <SignOutLink />
+        </div>
       </AuthFrame>
     );
   }
@@ -45,12 +48,10 @@ export default async function NoAccessPage() {
     .map((w) => ({ value: w, label: WORKSPACE_LABEL[w] }));
 
   return (
-    <AuthFrame title="Get access to LASTMILE">
-      <p className="mb-4 text-sm text-slate-600">
-        You are signed in as <span className="font-semibold text-ink">{user.email}</span>, but you
-        are not yet a member of a workspace. Signing in alone gives no access to any records.
-      </p>
-
+    <AuthFrame
+      title="Get access to LASTMILE"
+      subtitle={`Signed in as ${user.email}. No workspace has granted you access yet.`}
+    >
       {pending.length > 0 ? (
         <section aria-labelledby="pending" className="mb-5 rounded-control border border-line p-3">
           <h2 id="pending" className="font-display text-base font-semibold text-forest-900">
@@ -101,8 +102,7 @@ export default async function NoAccessPage() {
           Have an invitation?
         </h2>
         <p className="text-slate-600">
-          Open the invitation link you were sent and sign in with this email address. The access it
-          grants is added immediately.
+          Open the link you were sent and sign in with this email. Access is added at once.
         </p>
       </section>
 
@@ -119,18 +119,10 @@ export default async function NoAccessPage() {
         </section>
       ) : null}
 
-      {guestAccessEnabled() ? (
-        <section aria-labelledby="explore" className="text-sm">
-          <h2 id="explore" className="font-display text-base font-semibold text-forest-900">
-            Just looking?
-          </h2>
-          <p className="text-slate-600">
-            Sign out and choose <span className="font-semibold">Explore LASTMILE</span> on the
-            sign-in page to tour a simulated district network without an account.
-          </p>
-        </section>
-      ) : null}
-      <SignOutLink />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm">
+        {guestAccessEnabled() ? <SwitchToDemoButton /> : null}
+        <SignOutLink />
+      </div>
     </AuthFrame>
   );
 }

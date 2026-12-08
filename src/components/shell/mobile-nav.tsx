@@ -21,9 +21,7 @@ export function MobileNav({
   const dialog = useRef<HTMLDialogElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
-  const current =
-    NAV_ITEMS.find((i) => (i.href === "/" ? pathname === "/" : pathname.startsWith(i.href)))
-      ?.module ?? "";
+  const current = NAV_ITEMS.find((i) => pathname.startsWith(i.href))?.module ?? "";
 
   // Close after navigating to a destination.
   useEffect(() => {

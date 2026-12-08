@@ -1,92 +1,73 @@
-import { NetworkHero } from "@/components/brand/illustrations";
+import Link from "next/link";
+import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand-mark";
-import { CalendarClock, Route, ShieldCheck, TrendingDown } from "lucide-react";
-
-const POINTS = [
-  {
-    Icon: TrendingDown,
-    title: "See shortages before they happen",
-    text: "Forecasts each facility's stock of every medicine from its own consumption, with the uncertainty stated.",
-  },
-  {
-    Icon: Route,
-    title: "Act while there is still time",
-    text: "Finds stock elsewhere in the network that can arrive before a stockout, and orders for what transfers cannot cover.",
-  },
-  {
-    Icon: CalendarClock,
-    title: "Use stock before it expires",
-    text: "Spots batches that will expire unused and matches them to facilities that can use them in time.",
-  },
-];
+import { HeroNetwork } from "@/components/landing/hero-network";
 
 /**
- * Entry layout for sign-in, invitations, and access messages. Describes what the product does and
- * how access works, without claims the product cannot support.
+ * Entry layout for sign-in, invitations, and access messages: the brand and one line on the left,
+ * the task on the right, and a way back to the public site. The product story lives on the landing
+ * page, not here.
  */
-export function AuthFrame({ title, children }: { title: string; children: React.ReactNode }) {
+export function AuthFrame({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
   return (
     <main
       id="main"
-      className="flex min-h-dvh flex-col bg-ivory lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+      className="flex min-h-dvh flex-col bg-ivory lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1fr)]"
     >
       <section
-        aria-label="About LASTMILE"
-        className="order-2 bg-forest-900 px-6 py-8 text-white lg:order-1 lg:flex lg:flex-col lg:justify-center lg:px-14"
+        aria-label="LASTMILE"
+        className="relative hidden overflow-hidden bg-forest-900 px-12 py-10 text-white lg:flex lg:flex-col"
       >
-        <p className="flex items-center gap-3 font-display text-3xl font-extrabold tracking-wide">
-          <BrandMark variant="dark" size={44} />
+        <Link
+          href="/"
+          className="flex w-fit items-center gap-2 font-display text-xl font-extrabold tracking-wide"
+        >
+          <BrandMark variant="dark" size={34} />
           <span>
             LAST<span className="text-mint-500">MILE</span>
           </span>
-        </p>
-        <p className="mt-1 text-sm text-forest-100">Predictive Medicine Security Network</p>
-        <p className="mt-4 font-display text-xl font-bold text-mint-400">Medicine without gaps.</p>
-        <NetworkHero className="mt-5 hidden w-full max-w-md lg:block" />
-        <p className="mt-4 max-w-lg text-lg font-semibold leading-snug">
-          Medicine supply intelligence for health networks: keep essential medicines available at
-          every facility, not just on average.
-        </p>
-        <ul className="mt-6 max-w-lg space-y-4">
-          {POINTS.map(({ Icon, title, text }) => (
-            <li key={title} className="flex gap-3">
-              <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-mint-500" />
-              <span>
-                <span className="block font-semibold">{title}</span>
-                <span className="text-sm text-forest-100">{text}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-6 flex max-w-lg gap-3 text-sm text-forest-100">
-          <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-mint-500" />
-          <span>
-            Every transfer and order is approved by people. LASTMILE recommends; it never moves
-            stock on its own. It handles supply data only, never patient information.
-          </span>
+        </Link>
+        <div className="my-auto max-w-md">
+          <HeroNetwork className="w-full" />
+          <p className="mt-6 font-display text-3xl font-bold">Medicine without gaps.</p>
+          <p className="mt-2 text-forest-100">Predictive Medicine Security Network</p>
+        </div>
+        <p className="flex max-w-md items-start gap-2 text-sm text-forest-100">
+          <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-mint-500" />
+          Signing in proves who you are. An administrator decides what you can see.
         </p>
       </section>
-      <div className="order-1 flex items-center justify-center px-4 py-8 lg:order-2 lg:py-10">
-        <div className="w-full max-w-sm">
-          <div className="mb-5 lg:hidden">
-            <p className="flex items-center gap-2 font-display text-2xl font-extrabold tracking-wide text-forest-900">
-              <BrandMark variant="tile" size={36} />
-              <span>
-                LAST<span className="text-mint-700">MILE</span>
-              </span>
-            </p>
-            <p className="mt-1 text-sm text-slate-600">
-              Medicine without gaps. Predictive Medicine Security Network.
-            </p>
-          </div>
-          <section
-            className="rounded-panel border border-line bg-surface p-6"
-            aria-labelledby="auth-title"
+      <div className="flex flex-1 flex-col px-4 py-6 sm:px-8">
+        <div className="flex items-center justify-between">
+          <p className="flex items-center gap-2 font-display text-lg font-extrabold text-forest-900 lg:invisible">
+            <BrandMark variant="tile" size={30} />
+            <span>
+              LAST<span className="text-mint-700">MILE</span>
+            </span>
+          </p>
+          <Link
+            href="/"
+            className="flex items-center gap-1.5 text-sm font-semibold text-forest-800 hover:underline"
           >
-            <h1 id="auth-title" className="mb-4 font-display text-lg font-bold text-forest-900">
+            <ArrowLeft aria-hidden className="size-4" />
+            Back to home
+          </Link>
+        </div>
+        <div className="flex flex-1 items-center justify-center py-8">
+          <section className="w-full max-w-sm" aria-labelledby="auth-title">
+            <h1 id="auth-title" className="font-display text-2xl font-bold text-forest-900">
               {title}
             </h1>
-            {children}
+            {subtitle ? <p className="mt-1 text-sm text-slate-600">{subtitle}</p> : null}
+            <div className="mt-6">{children}</div>
           </section>
         </div>
       </div>

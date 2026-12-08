@@ -32,7 +32,7 @@ test("the access page for a verified account without membership is accessible", 
   await adminAuth().createUser({ email, password: DEMO_PASSWORD, emailVerified: true });
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Get access to LASTMILE" })).toBeVisible({
     timeout: 20_000,

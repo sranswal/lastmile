@@ -220,7 +220,7 @@ export const TOOLS: ToolDefinition<never>[] = [
           urgentProcurement: ctx.procurement.filter((i) => i.recommendation.urgency !== "planned")
             .length,
         },
-        links: [{ label: "Pulse", href: "/" }],
+        links: [{ label: "Pulse", href: "/pulse" }],
       };
     },
   },

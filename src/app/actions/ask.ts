@@ -68,8 +68,9 @@ export async function askAction(input: {
     return askLastmile(parsed.data.question, ctx, {
       client: null,
       history: parsed.data.history.map((h) => ({ role: h.role, parts: [{ text: h.text }] })),
-      unavailableReason:
-        "Guest exploration uses the built-in summary; Gemini is available to signed-in members only.",
+      unavailableReason: geminiConfig()
+        ? "The demo uses the built-in summary; generative answers are for signed-in members."
+        : "The demo uses the built-in summary; generative AI is not enabled on this deployment.",
     });
   }
   const cfg = geminiConfig();

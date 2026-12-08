@@ -2,8 +2,21 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { cn } from "@/lib/cn";
 
-export function SignOutButton({ label = "Sign out" }: { label?: string }) {
+/**
+ * Ends the session on the server (member and demo cookies alike), then leaves: members return to
+ * sign-in, demo visitors to the public landing page.
+ */
+export function SignOutButton({
+  label = "Sign out",
+  to = "/sign-in",
+  className,
+}: {
+  label?: string;
+  to?: string;
+  className?: string;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
@@ -13,12 +26,12 @@ export function SignOutButton({ label = "Sign out" }: { label?: string }) {
       onClick={async () => {
         setBusy(true);
         await fetch("/api/auth/session", { method: "DELETE" });
-        router.replace("/sign-in");
+        router.replace(to);
         router.refresh();
       }}
-      className="mt-2 underline underline-offset-2 hover:text-white"
+      className={cn("mt-2 underline underline-offset-2 hover:text-white", className)}
     >
-      {busy ? "Signing out…" : label}
+      {busy ? "Leaving…" : label}
     </button>
   );
 }

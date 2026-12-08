@@ -24,7 +24,7 @@ test("an administrator invites a new member who signs in with that verified emai
   const invitee = await ctx.newPage();
   await invitee.goto(new URL(link).pathname);
   await invitee.getByLabel("Email").fill(email);
-  await invitee.getByLabel("Password").fill(DEMO_PASSWORD);
+  await invitee.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await invitee.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(invitee.getByRole("heading", { name: "Pulse", level: 1 })).toBeVisible({
     timeout: 20_000,
@@ -36,7 +36,7 @@ test("an administrator invites a new member who signs in with that verified emai
   const reuse = await again.newPage();
   await reuse.goto(new URL(link).pathname);
   await reuse.getByLabel("Email").fill(email);
-  await reuse.getByLabel("Password").fill(DEMO_PASSWORD);
+  await reuse.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await reuse.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(reuse.getByRole("alert").filter({ hasText: /invitation/ })).toContainText(
     /expired, was already used, or was revoked/,
@@ -52,7 +52,7 @@ test("an account without an invitation gets no access", async ({ browser }) => {
   const page = await ctx.newPage();
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(DEMO_PASSWORD);
+  await page.getByLabel("Password", { exact: true }).fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Get access to LASTMILE" })).toBeVisible({
     timeout: 20_000,
