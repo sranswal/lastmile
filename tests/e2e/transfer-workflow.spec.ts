@@ -67,12 +67,15 @@ test("recipient records a partial receipt, then the rest", async ({ page }) => {
   await signIn(page, "riverbend.operator@lastmile.demo");
   await page.goto(transferUrl);
   const received = page.getByLabel("Received").first();
+  // The recommended quantity depends on shared seeded state, so receive roughly half of it.
   const total = Number(await received.inputValue());
-  await received.fill(String(total - 5));
+  expect(total).toBeGreaterThanOrEqual(2);
+  const partial = Math.floor(total / 2);
+  await received.fill(String(partial));
   await page.getByRole("button", { name: "Record receipt" }).click();
   await expect(latest(page)).toContainText("Partly received");
   await expect(page.getByText("In transit (partly received)").first()).toBeVisible();
-  await expect(page.getByLabel("Received").first()).toHaveValue("5");
+  await expect(page.getByLabel("Received").first()).toHaveValue(String(total - partial));
   await page.getByRole("button", { name: "Record receipt" }).click();
   await expect(latest(page)).toContainText("Delivered");
   await signOut(page);
