@@ -1,4 +1,4 @@
-import { generateNetwork } from "./generate";
+import { generateNetwork, NORTHFIELD, type NetworkDefinition } from "./generate";
 import type { NetworkRecords } from "../server/analytics/network";
 import { addDays } from "../lib/dates";
 
@@ -13,8 +13,9 @@ export function simulatedRecords(
   ASOF: string,
   NOW: Date,
   workspace = "exploration",
+  def: NetworkDefinition = NORTHFIELD,
 ): NetworkRecords {
-  const data = generateNetwork(seed, ASOF);
+  const data = generateNetwork(seed, ASOF, def);
   const fid = (c: string) => `f-${c}`;
   const mid = (c: string) => `m-${c}`;
   const onHand = new Map<string, number>();

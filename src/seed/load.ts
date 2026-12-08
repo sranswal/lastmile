@@ -1,6 +1,15 @@
 import type { Pool, PoolClient } from "pg";
 import { reconcileInventory } from "../server/inventory/service";
 import { withTransaction } from "../server/inventory/tx";
+import {
+  AARANYA,
+  DATASET_ASSUMPTIONS,
+  DATASET_ID,
+  DATASET_NAME,
+  DATASET_REFERENCE_AT,
+  DATASET_SOURCES,
+  DATASET_VERSION,
+} from "./aaranya";
 import { generateNetwork, type SeedData } from "./generate";
 
 export const SEED_WORKSPACE = "exploration";
@@ -14,7 +23,7 @@ function chunks<T>(rows: T[]): T[][] {
   return out;
 }
 
-async function insertAll(client: PoolClient, data: SeedData) {
+async function insertAll(client: PoolClient, data: SeedData, currency = "USD") {
   const facilityIds = new Map<string, string>();
   for (const f of data.facilities) {
     const { rows } = await client.query<{ id: string }>(
@@ -26,8 +35,8 @@ async function insertAll(client: PoolClient, data: SeedData) {
   }
   // Simulated figures carry a configured currency label so costs are never shown without a unit.
   await client.query(
-    "INSERT INTO workspace_setting (workspace, currency) VALUES ($1,'USD') ON CONFLICT DO NOTHING",
-    [SEED_WORKSPACE],
+    "INSERT INTO workspace_setting (workspace, currency) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+    [SEED_WORKSPACE, currency],
   );
   const medicineIds = new Map<string, string>();
   for (const m of data.medicines) {
@@ -161,6 +170,98 @@ async function insertAll(client: PoolClient, data: SeedData) {
       ],
     );
   }
+}
+
+export interface DatasetSummary {
+  dataset: string;
+  version: string;
+  facilities: number;
+  medicines: number;
+  suppliers: number;
+  routes: number;
+  batches: number;
+  movements: number;
+  consumptionRecords: number;
+  purchaseOrders: number;
+}
+
+/**
+ * Initializes the exploration workspace with the Aaranya dataset. Safe for a production database
+ * that already has users, memberships, an operational workspace, and audit history:
+ *   - it touches only exploration master data, inventory, history, orders, and its setting row;
+ *   - it refuses unless the exploration workspace has no facilities, medicines, or suppliers,
+ *     so running it twice cannot duplicate or overwrite anything;
+ *   - it runs in one transaction under a workspace lock, and fails if any batch balance does not
+ *     reconcile with its ledger movements.
+ * The workspace is then evaluated as of the dataset's reference time, with its provenance stored.
+ */
+export async function loadAaranyaExploration(
+  pool: Pool,
+  options: { seed: number; anchorDate: string; generatedAt?: Date },
+): Promise<DatasetSummary> {
+  const data = generateNetwork(options.seed, options.anchorDate, AARANYA);
+  await withTransaction(pool, async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`seed:${SEED_WORKSPACE}`]);
+    const existing = await client.query<{ n: number }>(
+      `SELECT (SELECT count(*) FROM facility WHERE workspace = $1)
+            + (SELECT count(*) FROM medicine WHERE workspace = $1)
+            + (SELECT count(*) FROM supplier WHERE workspace = $1) AS n`,
+      [SEED_WORKSPACE],
+    );
+    if (Number(existing.rows[0]!.n) > 0)
+      throw new SeedRefusedError(
+        "The exploration workspace already has facilities, medicines, or suppliers. Refusing to seed it again.",
+      );
+    const setting = await client.query<{ dataset: unknown; reference_at: Date | null }>(
+      "SELECT dataset, reference_at FROM workspace_setting WHERE workspace = $1",
+      [SEED_WORKSPACE],
+    );
+    if (setting.rows[0]?.dataset || setting.rows[0]?.reference_at)
+      throw new SeedRefusedError("The exploration workspace already records a dataset.");
+    await insertAll(client, data, "INR");
+    const provenance = {
+      name: DATASET_NAME,
+      id: DATASET_ID,
+      version: DATASET_VERSION,
+      seed: options.seed,
+      referenceDate: options.anchorDate,
+      generatedAt: (options.generatedAt ?? new Date()).toISOString(),
+      method:
+        "Seeded LASTMILE generator (src/seed/generate.ts with src/seed/aaranya.ts): per-facility demand with weekday, seasonal, intermittent, and surge patterns; first-expiry-first-out daily simulation of receipts and dispensing; censored days where stock ran out; ledger movements that reconcile with every batch balance.",
+      sources: DATASET_SOURCES,
+      assumptions: DATASET_ASSUMPTIONS,
+      counts: {
+        facilities: data.facilities.length,
+        medicines: data.medicines.length,
+        batches: data.batches.length,
+        consumptionRecords: data.consumption.length,
+      },
+    };
+    const referenceAt =
+      options.anchorDate === DATASET_REFERENCE_AT.slice(0, 10)
+        ? DATASET_REFERENCE_AT
+        : `${options.anchorDate}T09:00:00Z`;
+    await client.query(
+      `INSERT INTO workspace_setting (workspace, currency, reference_at, dataset) VALUES ($1, 'INR', $2, $3)
+       ON CONFLICT (workspace) DO UPDATE SET currency = coalesce(workspace_setting.currency, 'INR'),
+         reference_at = EXCLUDED.reference_at, dataset = EXCLUDED.dataset, updated_at = now()`,
+      [SEED_WORKSPACE, referenceAt, JSON.stringify(provenance)],
+    );
+    const drift = await reconcileInventory(client);
+    if (drift.length > 0) throw new Error(`Seed produced ${drift.length} inventory drift entries`);
+  });
+  return {
+    dataset: DATASET_ID,
+    version: DATASET_VERSION,
+    facilities: data.facilities.length,
+    medicines: data.medicines.length,
+    suppliers: data.suppliers.length,
+    routes: data.routes.length,
+    batches: data.batches.length,
+    movements: data.movements.length,
+    consumptionRecords: data.consumption.length,
+    purchaseOrders: data.purchaseOrders.length,
+  };
 }
 
 /**

@@ -33,6 +33,10 @@ export interface PairProfile {
   missing?: [number, number][];
   /** First day the facility has records for this medicine. */
   firstOff?: number;
+  /** Seasonal demand: multiplier 1 ± amplitude over `periodDays`, highest at day offset `peakOff`. */
+  seasonal?: { amplitude: number; peakOff: number; periodDays: number };
+  /** Dispensed on only a share of days (same mean demand, concentrated on fewer days). */
+  intermittent?: { activeShare: number };
 }
 
 export const FACILITY_STALE_DAYS: Record<string, number> = {

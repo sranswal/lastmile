@@ -8,9 +8,39 @@ import {
   type MedicineSpec,
 } from "./catalogue";
 import { gaussian, hashString, mulberry32 } from "./rng";
-import { FACILITY_STALE_DAYS, PAIR_PROFILES, ROUTE_OVERRIDES, type PairProfile } from "./scenarios";
+import {
+  FACILITY_STALE_DAYS,
+  PAIR_PROFILES,
+  ROUTE_OVERRIDES,
+  type PairProfile,
+  type RouteOverride,
+} from "./scenarios";
 
 export const HISTORY_DAYS = 120;
+
+/** Everything that distinguishes one simulated network from another. The generator logic is shared. */
+export interface NetworkDefinition {
+  facilities: FacilitySpec[];
+  medicines: MedicineSpec[];
+  suppliers: { code: string; name: string }[];
+  /** Supplier, lead time, and unit cost for each medicine (by catalogue position). */
+  supplierItem: (
+    m: MedicineSpec,
+    index: number,
+  ) => { supplierCode: string; leadTimeDays: number; unitCost: number };
+  profiles: Record<string, PairProfile>;
+  staleDays: Record<string, number>;
+  routeOverrides: Record<string, RouteOverride>;
+  historyDays: number;
+  /** Day offsets of routine replenishment receipts after the opening stock. */
+  receiptOffsets: number[];
+  /** Demand patterns that apply to a medicine at every facility; pair profiles override them. */
+  medicineProfiles?: Record<string, PairProfile>;
+  /** Prefix stripped from facility codes when numbering purchase orders. */
+  codePrefix: string;
+  /** Transport cost for a route of schematic distance dist, in the network's currency. */
+  routeCost: (dist: number) => number;
+}
 
 export interface SeedBatch {
   facilityCode: string;
@@ -66,7 +96,7 @@ export interface SeedData {
   anchorDate: string;
   facilities: (FacilitySpec & { inventoryUpdatedAt: string })[];
   medicines: MedicineSpec[];
-  suppliers: typeof SUPPLIERS;
+  suppliers: { code: string; name: string }[];
   supplierItems: {
     supplierCode: string;
     medicineCode: string;
@@ -81,6 +111,13 @@ export interface SeedData {
 }
 
 const DOW_FACTOR = [0.7, 1.05, 1.05, 1.05, 1.05, 1.05, 0.8];
+
+/** Seasonal demand: a smooth cycle around 1 that peaks at peakOff. */
+function seasonFactor(profile: PairProfile, off: number): number {
+  const s = profile.seasonal;
+  if (!s) return 1;
+  return 1 + s.amplitude * Math.cos((2 * Math.PI * (off - s.peakOff)) / s.periodDays);
+}
 
 function trendFactor(profile: PairProfile, off: number): number {
   if (!profile.surge) return 1;
@@ -196,6 +233,7 @@ function simulate(args: {
 }
 
 function generatePair(
+  def: NetworkDefinition,
   seed: number,
   anchor: string,
   fac: FacilitySpec,
@@ -205,18 +243,33 @@ function generatePair(
   leadTimeDays: number,
 ) {
   const key = `${fac.code}:${med.code}`;
-  const profile = PAIR_PROFILES[key] ?? {};
+  const profile: PairProfile = { ...def.medicineProfiles?.[med.code], ...def.profiles[key] };
   const rng = mulberry32(hashString(`${seed}:${key}`));
   const base = Math.max(1, med.dhDaily * fac.scale);
-  const firstOff = profile.firstOff ?? -HISTORY_DAYS;
+  const history = def.historyDays;
+  const firstOff = profile.firstOff ?? -history;
   const lastOff = -1 - staleDays;
 
   // The random stream is consumed in a fixed order so profiles never shift other pairs' data.
   const demand = new Map<number, number>();
-  for (let off = -HISTORY_DAYS; off <= -1; off++) {
-    const mean = base * DOW_FACTOR[dayOfWeek(addDays(anchor, off))]! * trendFactor(profile, off);
+  // Intermittent use (a medicine dispensed on only some days) draws from its own stream, so pairs
+  // without it consume the main stream exactly as before.
+  const sparse = profile.intermittent
+    ? mulberry32(hashString(`${seed}:${key}:intermittent`))
+    : null;
+  for (let off = -history; off <= -1; off++) {
+    const mean =
+      base *
+      DOW_FACTOR[dayOfWeek(addDays(anchor, off))]! *
+      trendFactor(profile, off) *
+      seasonFactor(profile, off);
     const noise = gaussian(rng) * Math.sqrt(mean) * 0.8;
-    demand.set(off, Math.max(0, Math.round(mean + noise)));
+    let q = Math.max(0, Math.round(mean + noise));
+    if (sparse) {
+      const share = profile.intermittent!.activeShare;
+      q = sparse() < share ? Math.max(1, Math.round(q / share)) : 0;
+    }
+    demand.set(off, q);
   }
   const defaultCover = 30 + Math.floor(rng() * 30);
   const poDraw = rng();
@@ -239,7 +292,7 @@ function generatePair(
   const tuneOff = explicitTarget ? Math.min(lastOff - 4, -30) : lastOff - 4;
 
   const receipts: Receipt[] = [mk(firstOff, Math.round((profile.initialCoverDays ?? 40) * base))];
-  for (const off of [-90, -60, -30]) {
+  for (const off of def.receiptOffsets) {
     if (off <= firstOff + 10) continue;
     if (explicitTarget && off === tuneOff) continue;
     const override = profile.receiptOverrides?.[off];
@@ -316,7 +369,7 @@ function generatePair(
         : null;
   if (poSpec) {
     po = {
-      poNumber: `SIM-PO-${fac.code.replace("SIM-", "")}-${med.code}-1`,
+      poNumber: `${def.codePrefix}PO-${fac.code.replace(def.codePrefix, "")}-${med.code}-1`,
       facilityCode: fac.code,
       medicineCode: med.code,
       supplierCode,
@@ -330,20 +383,20 @@ function generatePair(
   return { batches, movements: result.movements, consumption: result.consumption, po };
 }
 
-function buildRoutes(): SeedRoute[] {
+function buildRoutes(def: NetworkDefinition): SeedRoute[] {
   const routes: SeedRoute[] = [];
-  for (const a of FACILITIES) {
-    for (const b of FACILITIES) {
+  for (const a of def.facilities) {
+    for (const b of def.facilities) {
       if (a.code === b.code) continue;
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const hub = a.type === "regional_warehouse" || b.type === "regional_warehouse";
       if (!hub && dist > 45) continue;
-      const override = ROUTE_OVERRIDES[`${a.code}>${b.code}`];
+      const override = def.routeOverrides[`${a.code}>${b.code}`];
       routes.push({
         from: a.code,
         to: b.code,
         hours: Math.round((1 + dist * 0.11 + (override?.extraHours ?? 0)) * 10) / 10,
-        cost: Math.round(35 + dist * 2.6),
+        cost: def.routeCost(dist),
         coldChain: a.type !== "primary_health_centre" && b.type !== "primary_health_centre",
         available: override?.available ?? true,
         note: override?.note ?? null,
@@ -353,28 +406,54 @@ function buildRoutes(): SeedRoute[] {
   return routes;
 }
 
-/** Builds the whole simulated network in memory. Pure and deterministic for a given (seed, anchorDate). */
-export function generateNetwork(seed: number, anchorDate: string): SeedData {
-  const leadOverrides: Record<string, number> = { OXY: 10, INS: 11 };
-  const supplierItems = MEDICINES.map((m, i) => {
+/** The original fictional network. Its seeds 20260101, 777, and 4242 are the benchmark fixtures. */
+export const NORTHFIELD: NetworkDefinition = {
+  facilities: FACILITIES,
+  medicines: MEDICINES,
+  suppliers: SUPPLIERS,
+  supplierItem: (m, i) => {
+    const leadOverrides: Record<string, number> = { OXY: 10, INS: 11 };
     const supplierCode =
       m.storage === "cold_chain" ? "SIM-SUP-C" : i % 2 === 0 ? "SIM-SUP-A" : "SIM-SUP-B";
-    const lead =
+    const leadTimeDays =
       leadOverrides[m.code] ?? SUPPLIER_LEAD_DAYS[supplierCode]! + (hashString(m.code) % 4) - 1;
-    return { supplierCode, medicineCode: m.code, leadTimeDays: lead, unitCost: m.unitCost };
-  });
+    return { supplierCode, leadTimeDays, unitCost: m.unitCost };
+  },
+  profiles: PAIR_PROFILES,
+  staleDays: FACILITY_STALE_DAYS,
+  routeOverrides: ROUTE_OVERRIDES,
+  historyDays: HISTORY_DAYS,
+  receiptOffsets: [-90, -60, -30],
+  codePrefix: "SIM-",
+  routeCost: (dist) => Math.round(35 + dist * 2.6),
+};
+
+/**
+ * Builds a whole simulated network in memory. Pure and deterministic for a given definition,
+ * seed, and anchor date. Without a definition it builds the original network, unchanged.
+ */
+export function generateNetwork(
+  seed: number,
+  anchorDate: string,
+  def: NetworkDefinition = NORTHFIELD,
+): SeedData {
+  const supplierItems = def.medicines.map((m, i) => ({
+    medicineCode: m.code,
+    ...def.supplierItem(m, i),
+  }));
 
   const batches: SeedBatch[] = [];
   const movements: SeedMovement[] = [];
   const consumption: SeedConsumption[] = [];
   const purchaseOrders: SeedPurchaseOrder[] = [];
 
-  for (const fac of FACILITIES) {
-    const staleDays = FACILITY_STALE_DAYS[fac.code] ?? 0;
-    for (const med of MEDICINES) {
+  for (const fac of def.facilities) {
+    const staleDays = def.staleDays[fac.code] ?? 0;
+    for (const med of def.medicines) {
       if (!med.carriedBy.includes(fac.type)) continue;
       const item = supplierItems.find((s) => s.medicineCode === med.code)!;
       const r = generatePair(
+        def,
         seed,
         anchorDate,
         fac,
@@ -393,14 +472,19 @@ export function generateNetwork(seed: number, anchorDate: string): SeedData {
   return {
     seed,
     anchorDate,
-    facilities: FACILITIES.map((f) => ({
+    facilities: def.facilities.map((f) => ({
       ...f,
-      inventoryUpdatedAt: `${addDays(anchorDate, -(FACILITY_STALE_DAYS[f.code] ?? 0))}T06:00:00Z`,
+      inventoryUpdatedAt: `${addDays(anchorDate, -(def.staleDays[f.code] ?? 0))}T06:00:00Z`,
     })),
-    medicines: MEDICINES,
-    suppliers: SUPPLIERS,
-    supplierItems,
-    routes: buildRoutes(),
+    medicines: def.medicines,
+    suppliers: def.suppliers,
+    supplierItems: supplierItems.map((s) => ({
+      supplierCode: s.supplierCode,
+      medicineCode: s.medicineCode,
+      leadTimeDays: s.leadTimeDays,
+      unitCost: s.unitCost,
+    })),
+    routes: buildRoutes(def),
     batches,
     movements,
     consumption,
