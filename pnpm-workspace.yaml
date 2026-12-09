@@ -8,6 +8,9 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - lucide-react@1.88.0
 overrides:
+  # Firestore is unused, but its exact 1.9.16 pin carries GHSA-m9gg-hp2v-232j and
+  # GHSA-f596-whhp-79r4. Use the secure 1.x already resolved for firebase-admin.
+  "@firebase/firestore>@grpc/grpc-js": 1.14.7
   # jwks-rsa 4.x (used by firebase-admin for token verification) loads jose with require(), but its
   # jose ^6 range is ESM-only, which fails where require(esm) is unavailable (Vercel Functions:
   # ERR_REQUIRE_ESM). jose 5 has the same importJWK/exportSPKI API and a CommonJS build. Scoped to

@@ -1,7 +1,6 @@
 # Continuous verification on every push and pull request. It uses a throwaway PostgreSQL service
 # container and emulator-only Firebase values: no repository secrets, no production database, and
-# no Gemini. Browser tests (Playwright with the Firebase Auth Emulator) run locally with
-# `pnpm test:e2e`; see docs/deployment.md.
+# no Gemini. Browser tests include desktop/mobile workflows and axe accessibility checks.
 name: CI
 
 on:
@@ -54,6 +53,18 @@ jobs:
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm test:coverage
       - run: pnpm test:integration
       - run: pnpm build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-failure-traces
+          path: test-results/
+          retention-days: 7

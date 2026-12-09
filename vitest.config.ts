@@ -13,5 +13,10 @@ export default defineConfig({
     // Several tests generate a whole synthetic network (180 days, 12 facilities) in memory, which
     // takes a few seconds and more on shared CI runners.
     testTimeout: 30_000,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts", "src/**/*.tsx"],
+      reporter: ["text", "json-summary", "html"],
+    },
   },
 });

@@ -167,7 +167,7 @@ pnpm test:integration    # real PostgreSQL: inventory invariants, concurrency, t
 pnpm test:e2e            # Playwright with the Auth Emulator, including axe accessibility checks
 ```
 
-Integration and browser tests use a separate database whose name must end in `_test`, never call Gemini, and never use a real Firebase project. CI runs formatting, lint, typecheck, unit and integration tests, and the production build on every push to `main` and every pull request.
+Integration and browser tests use a separate database whose name must end in `_test`, never call Gemini, and never use a real Firebase project. CI runs formatting, lint, typecheck, unit coverage, integration tests, the production build, and Chromium browser tests (including WCAG 2.2 AA axe checks) on every push to `main` and every pull request. `pnpm test:coverage` reports all source files, including files not exercised by unit tests; database and browser coverage are verified separately.
 
 ## Assumptions and limitations
 
@@ -180,7 +180,7 @@ Integration and browser tests use a separate database whose name must end in `_t
 - **Ask Lastmile.** Live Gemini generation has not been verified (the last check returned `UNAVAILABLE`), so production runs with Gemini disabled and answers with a labelled deterministic summary from the same read-only tools.
 - **Read-only demo.** The public demo is a signed, two-hour guest session on an in-memory copy of the synthetic network. It cannot change records, submit or approve transfers, place orders, change policy, manage members, export or import data, run new scenarios, or reach Gemini; the server enforces each restriction.
 - **Hosting limits.** On Vercel Hobby (free tier), guest scenario runs are disabled (precomputed results are shown instead), rate limits are held per server instance, and Neon runs on free compute.
-- **Dependency advisory.** `pnpm audit --prod` reports advisories in `@grpc/grpc-js` 1.9.16, pinned by the Firebase SDK's Firestore module, which LASTMILE never imports or bundles.
+- **Dependency maintenance.** A scoped override replaces the unused Firebase Firestore module's vulnerable `@grpc/grpc-js` 1.9.16 pin with 1.14.7. Production dependencies pass `pnpm audit --prod`. Development tooling still has transitive advisories; they are not suppressed, and resolving them requires separate compatibility work on Firebase CLI and Drizzle tooling.
 - **Not clinical software.** Supply-chain decision support only; no patient information, no clinical validation, and no regulatory compliance claimed.
 
 ## Documentation
