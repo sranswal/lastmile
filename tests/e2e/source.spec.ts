@@ -13,7 +13,9 @@ test("lists urgent procurement, including an emergency for Lakeside insulin", as
   const insulin = page.getByRole("article", { name: /Insulin human.*Lakeside/ });
   await expect(insulin.getByText("Emergency supply needed")).toBeVisible();
   await expect(insulin.getByText(/arrives in about .* after the projected stockout/)).toBeVisible();
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
   expect(results.violations.map((v) => v.id)).toEqual([]);
 });
 

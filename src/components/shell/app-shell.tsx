@@ -24,7 +24,7 @@ export function AppShell({ children, user }: { children: React.ReactNode; user: 
         guest={Boolean(user.guestUntil)}
         account={<UserPanel user={user} idSuffix="-mobile" />}
       />
-      <aside className="no-print hidden flex-col bg-forest-900 text-white md:sticky md:top-0 md:flex md:h-dvh">
+      <aside className="dark-navigation no-print hidden flex-col bg-forest-900 text-white md:sticky md:top-0 md:flex md:h-dvh">
         <div className="flex flex-col px-5 py-5">
           <span className="flex items-center gap-2 font-display text-xl font-extrabold tracking-wide">
             <BrandMark variant="dark" size={28} />

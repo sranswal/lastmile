@@ -105,7 +105,9 @@ test.describe("Lifeline redistribution", () => {
 
   test("has no detectable accessibility violations", async ({ page }) => {
     await page.goto("/lifeline");
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+      .analyze();
     expect(results.violations.map((v) => `${v.id}: ${v.nodes[0]?.html.slice(0, 120)}`)).toEqual([]);
   });
 });

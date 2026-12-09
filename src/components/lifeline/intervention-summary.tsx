@@ -127,7 +127,12 @@ export function InterventionSummaryPanel({
       </dl>
 
       {s.steps.length > 0 ? (
-        <div className="mt-4 overflow-x-auto">
+        <div
+          className="mt-4 overflow-x-auto"
+          tabIndex={0}
+          role="region"
+          aria-label="Intervention outcomes"
+        >
           <table className="w-full min-w-[34rem] text-left text-sm">
             <caption className="sr-only">Proposed steps in planning order</caption>
             <thead className="text-xs text-slate-600">

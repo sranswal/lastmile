@@ -29,7 +29,7 @@ export function MobileNav({
   }, [pathname]);
 
   return (
-    <div className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-forest-900 px-4 py-2.5 text-white md:hidden">
+    <div className="dark-navigation no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-forest-900 px-4 py-2.5 text-white md:hidden">
       <span className="flex items-center gap-2 font-display text-lg font-extrabold tracking-wide">
         <BrandMark variant="dark" size={24} />
         LAST<span className="-ml-2 text-mint-500">MILE</span>

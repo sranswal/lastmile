@@ -59,6 +59,11 @@ body {
   outline-offset: 2px;
 }
 
+/* Keep keyboard focus visible against both light content and dark navigation. */
+.dark-navigation :focus-visible {
+  outline-color: var(--color-mint-400);
+}
+
 /*
  * Motion. Everything here is decorative and runs only when the visitor has not asked for reduced
  * motion; without it the content is fully visible and static.

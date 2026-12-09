@@ -15,7 +15,7 @@ export function BenchmarkTable({
 }) {
   const sorted = [...rows].sort((a, b) => (a.mae ?? Infinity) - (b.mae ?? Infinity));
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={caption}>
       <table className="w-full min-w-[34rem] text-left text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="text-xs uppercase tracking-wide text-slate-600">

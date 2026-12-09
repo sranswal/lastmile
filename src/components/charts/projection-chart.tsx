@@ -97,7 +97,7 @@ export function ProjectionChart({
           fill="none"
           stroke="#b42318"
           strokeWidth="2"
-          strokeDasharray="6 4"
+          strokeDasharray="2 3"
         />
         <path
           d={line("expected")}
@@ -114,13 +114,18 @@ export function ProjectionChart({
         </span>
         <span>
           <span aria-hidden className="mr-1 inline-block h-0.5 w-5 bg-critical align-middle" />
-          Pessimistic
+          Pessimistic (short dashes)
         </span>
         <span>Forecast, not observed data</span>
       </figcaption>
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer text-forest-800 underline">View as table</summary>
-        <div className="mt-2 max-h-56 overflow-auto">
+        <div
+          className="mt-2 max-h-56 overflow-auto"
+          tabIndex={0}
+          role="region"
+          aria-label="Projected inventory data"
+        >
           <table className="w-full text-left">
             <thead>
               <tr>

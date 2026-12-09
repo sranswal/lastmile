@@ -104,6 +104,56 @@ export function HistoryChart({
         ) : null}
         {missing > 0 ? <span>{missing} day(s) without a record</span> : null}
       </figcaption>
+      <details className="mt-2 text-xs">
+        <summary className="cursor-pointer text-forest-800 underline">
+          View consumption as table
+        </summary>
+        <div
+          className="mt-2 max-h-56 overflow-auto"
+          tabIndex={0}
+          role="region"
+          aria-label="Daily consumption data"
+        >
+          <table className="w-full text-left">
+            <caption className="sr-only">Daily consumption in {unit}s</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="p-1">
+                  Date
+                </th>
+                <th scope="col" className="p-1 text-right">
+                  Dispensed ({unit}s)
+                </th>
+                <th scope="col" className="p-1">
+                  Observation
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((day) => {
+                const point = byDay.get(day);
+                return (
+                  <tr key={day}>
+                    <th scope="row" className="p-1 font-normal">
+                      {day}
+                    </th>
+                    <td className="p-1 text-right tabular">
+                      {point ? fmtInt(point.quantity) : "—"}
+                    </td>
+                    <td className="p-1">
+                      {!point
+                        ? "No record"
+                        : point.status === "censored"
+                          ? "Stockout day (lower bound)"
+                          : "Observed"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </figure>
   );
 }

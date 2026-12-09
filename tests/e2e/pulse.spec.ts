@@ -69,7 +69,9 @@ test.describe("Pulse command center", () => {
   for (const path of ["/pulse", "/foresight", "/foresight/SIM-CHC1/OXY"]) {
     test(`has no detectable accessibility violations on ${path}`, async ({ page }) => {
       await page.goto(path);
-      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
       expect(results.violations).toEqual([]);
     });
   }
