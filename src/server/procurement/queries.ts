@@ -34,8 +34,34 @@ const SELECT = `
     LEFT JOIN app_user ru ON ru.id = p.requested_by
     LEFT JOIN app_user cu ON cu.id = p.confirmed_by`;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const map = (r: any): OrderView => ({
+interface OrderRow {
+  po_number: string;
+  status: string;
+  ordered_on: string;
+  expected_on: string;
+  f_id: string;
+  f_code: string;
+  f_name: string;
+  m_id: string;
+  m_code: string;
+  m_name: string;
+  m_strength: string;
+  m_unit: string;
+  s_id: string;
+  s_name: string;
+  id: number;
+  quantity: number;
+  received_quantity: number;
+  unit_cost: number | null;
+  note: string | null;
+  ru_email: string | null;
+  ru_id: string | null;
+  cu_email: string | null;
+  confirmed_at: Date | null;
+  recommendation: unknown;
+}
+
+const map = (r: OrderRow): OrderView => ({
   id: r.id,
   poNumber: r.po_number,
   status: r.status,
@@ -60,7 +86,7 @@ export async function listOrders(
   workspace: string,
   statuses = ["requested", "confirmed", "delayed"],
 ): Promise<OrderView[]> {
-  const { rows } = await pool.query(
+  const { rows } = await pool.query<OrderRow>(
     `${SELECT} WHERE f.workspace = $1 AND p.status = ANY($2::text[]) ORDER BY p.expected_on, p.id`,
     [workspace, statuses],
   );
@@ -73,7 +99,7 @@ export async function getOrder(
   id: number,
 ): Promise<OrderView | null> {
   if (!Number.isInteger(id) || id <= 0) return null;
-  const { rows } = await pool.query(`${SELECT} WHERE f.workspace = $1 AND p.id = $2`, [
+  const { rows } = await pool.query<OrderRow>(`${SELECT} WHERE f.workspace = $1 AND p.id = $2`, [
     workspace,
     id,
   ]);

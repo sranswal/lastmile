@@ -20,16 +20,6 @@ const Input = z.object({
 // Per-user request budget for this server process, to bound model usage.
 const WINDOW_MS = 60_000;
 const MAX_PER_WINDOW = 8;
-const recent = new Map<string, number[]>();
-
-function allow(userId: string): boolean {
-  const now = Date.now();
-  const times = (recent.get(userId) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (times.length >= MAX_PER_WINDOW) return false;
-  times.push(now);
-  recent.set(userId, times);
-  return true;
-}
 
 export async function askAction(input: {
   question: string;
@@ -51,7 +41,7 @@ export async function askAction(input: {
     getSnapshot(),
     getPlan(),
     getProcurement(),
-    listTransfers(getPool(), actor.workspace),
+    actor.guest ? [] : listTransfers(getPool(), actor.workspace),
     getRescue(),
   ]);
   const ctx = { actor, snapshot, plan, procurement, transfers, rescue };
@@ -79,9 +69,10 @@ export async function askAction(input: {
     role: h.role,
     parts: [{ text: h.text }],
   }));
-  if (cfg && !allow(actor.userId)) {
+  if (cfg && !allowRate(`member-ask:${actor.userId}`, MAX_PER_WINDOW, WINDOW_MS)) {
     return askLastmile(parsed.data.question, ctx, {
       client: null,
+      history,
       unavailableReason: "You have reached the question limit for this minute.",
     });
   }

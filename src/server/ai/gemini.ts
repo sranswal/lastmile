@@ -88,8 +88,14 @@ export async function checkGeminiModel(
 
 /** Sanitized classification of a Gemini error, from its HTTP status and API status only. */
 export function classifyGeminiError(e: unknown): string {
-  const err = e as { status?: number; message?: string; name?: string };
-  const api = /"status":\s*"([A-Z_]+)"/.exec(err.message ?? "")?.[1];
+  const err = (e && typeof e === "object" ? e : {}) as {
+    status?: number;
+    message?: unknown;
+    name?: string;
+  };
+  const api = /"status":\s*"([A-Z_]+)"/.exec(
+    typeof err.message === "string" ? err.message : "",
+  )?.[1];
   const label = api ? ` (${api})` : "";
   switch (err.status) {
     case 400:

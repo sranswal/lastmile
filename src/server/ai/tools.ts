@@ -45,6 +45,24 @@ export interface ToolDefinition<A> {
   run: (ctx: ToolContext, args: A) => ToolResult;
 }
 
+/** Validate unknown model input inside the generic boundary, before invoking a typed handler. */
+function defineTool<A>(definition: ToolDefinition<A>) {
+  return {
+    ...definition,
+    execute(ctx: ToolContext, rawArgs: unknown): ToolResult {
+      const parsed = definition.args.safeParse(rawArgs ?? {});
+      if (!parsed.success)
+        return {
+          data: {
+            error: `Invalid arguments for ${definition.name}: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
+          },
+          links: [],
+        };
+      return definition.run(ctx, parsed.data);
+    },
+  };
+}
+
 const MAX_ITEMS = 12;
 const r1 = (n: number | null | undefined) =>
   n === null || n === undefined ? null : Math.round(n * 10) / 10;
@@ -160,8 +178,8 @@ const fmSchema = {
   required: ["facility", "medicine"],
 };
 
-export const TOOLS: ToolDefinition<never>[] = [
-  {
+export const TOOLS = [
+  defineTool({
     name: "get_policy",
     description:
       "The operational policy version in force: forecast horizon, demand method, safety-stock settings, deadlines, expiry eligibility, allocation weights, and security score settings. Configurable defaults, not clinical standards.",
@@ -188,8 +206,8 @@ export const TOOLS: ToolDefinition<never>[] = [
         links: [],
       };
     },
-  },
-  {
+  }),
+  defineTool({
     name: "get_network_overview",
     description:
       "Network-wide medicine availability: predicted stockouts, critical alerts, and the most urgent shortages.",
@@ -230,8 +248,8 @@ export const TOOLS: ToolDefinition<never>[] = [
         links: [{ label: "Pulse", href: "/pulse" }],
       };
     },
-  },
-  {
+  }),
+  defineTool({
     name: "list_facilities",
     description: "Facilities in the workspace with their codes and types.",
     args: z.object({}).strict(),
@@ -240,8 +258,8 @@ export const TOOLS: ToolDefinition<never>[] = [
       data: ctx.snapshot.facilities.map((f) => ({ code: f.code, name: f.name, type: f.type })),
       links: [],
     }),
-  },
-  {
+  }),
+  defineTool({
     name: "list_medicines",
     description:
       "Medicines in the catalogue with codes, strength, form, unit, and criticality tier (1 = life-saving).",
@@ -258,8 +276,8 @@ export const TOOLS: ToolDefinition<never>[] = [
       })),
       links: [],
     }),
-  },
-  {
+  }),
+  defineTool({
     name: "get_stockout_forecast",
     description:
       "Forecast for one medicine at one facility: demand, usable stock, stockout timing, supply counted, deadline, and data quality.",
@@ -279,8 +297,8 @@ export const TOOLS: ToolDefinition<never>[] = [
         links: [{ label: `${p.medicine.name} at ${p.facility.name}`, href: pairHref(p) }],
       };
     },
-  },
-  {
+  }),
+  defineTool({
     name: "get_redistribution_options",
     description:
       "Recommended transfers for one shortage, with donors selected, feasible alternatives, rejected donors and their reasons, before/after projections, and any remaining limitation.",
@@ -372,8 +390,8 @@ export const TOOLS: ToolDefinition<never>[] = [
         ],
       };
     },
-  },
-  {
+  }),
+  defineTool({
     name: "get_procurement_recommendation",
     description:
       "Procurement recommendation for one medicine at one facility after proposed transfers: quantity, supplier, arrival, latest safe order date, and emergency need.",
@@ -415,8 +433,8 @@ export const TOOLS: ToolDefinition<never>[] = [
         links: [{ label: "Source", href: "/source" }],
       };
     },
-  },
-  {
+  }),
+  defineTool({
     name: "find_shortages",
     description:
       "Facility-medicine pairs at risk, optionally filtered by medicine or facility, ordered by urgency.",
@@ -459,8 +477,8 @@ export const TOOLS: ToolDefinition<never>[] = [
           .map((p) => ({ label: `${p.medicine.name} at ${p.facility.name}`, href: pairHref(p) })),
       };
     },
-  },
-  {
+  }),
+  defineTool({
     name: "get_expiry_exposure",
     description:
       "Stock projected to expire before it can be used: within the 28-day forecast horizon, and batches at risk over the rescue look-ahead with any transfer that would use them in time. Optionally for one facility.",
@@ -506,8 +524,8 @@ export const TOOLS: ToolDefinition<never>[] = [
         ],
       };
     },
-  },
-  {
+  }),
+  defineTool({
     name: "get_transfer",
     description: "Status and quantities of a transfer by its number.",
     args: z.object({ number: z.number().int().positive() }).strict(),
@@ -540,8 +558,8 @@ export const TOOLS: ToolDefinition<never>[] = [
         links: [{ label: `Transfer ${t.seq}`, href: `/lifeline/transfers/${t.id}` }],
       };
     },
-  },
-] as unknown as ToolDefinition<never>[];
+  }),
+];
 
 export function runTool(ctx: ToolContext, name: string, rawArgs: unknown): ToolResult {
   if (!can(ctx.actor, "view")) return { data: { error: "Not permitted" }, links: [] };
@@ -551,13 +569,5 @@ export function runTool(ctx: ToolContext, name: string, rawArgs: unknown): ToolR
       data: { error: `Unknown tool ${name}. Only the listed read-only tools exist.` },
       links: [],
     };
-  const parsed = (tool.args as z.ZodType<unknown>).safeParse(rawArgs ?? {});
-  if (!parsed.success)
-    return {
-      data: {
-        error: `Invalid arguments for ${name}: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
-      },
-      links: [],
-    };
-  return (tool.run as (c: ToolContext, a: unknown) => ToolResult)(ctx, parsed.data);
+  return tool.execute(ctx, rawArgs);
 }

@@ -63,8 +63,42 @@ const SELECT = `
     LEFT JOIN app_user du ON du.id = o.decided_by
     LEFT JOIN transfer_line l ON l.transfer_id = o.id`;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function map(r: any): TransferSummary {
+interface TransferRow {
+  id: string;
+  outcome: string;
+  policy_version: string;
+  m_id: string;
+  m_code: string;
+  m_name: string;
+  m_strength: string;
+  m_unit: string;
+  d_id: string;
+  d_code: string;
+  d_name: string;
+  r_id: string;
+  r_code: string;
+  r_name: string;
+  p_id: string;
+  p_email: string;
+  seq: number;
+  quantity: number;
+  dispatched: number;
+  received: number;
+  lost: number;
+  expected_arrival: Date;
+  created_at: Date;
+  updated_at: Date;
+  decided_at: Date | null;
+  dispatched_at: Date | null;
+  dec_id: string | null;
+  dec_email: string | null;
+  decision_note: string | null;
+  transit_hours: string | number;
+  transport_cost: string | number;
+  status: TransferStatus;
+}
+
+function map(r: TransferRow): TransferSummary {
   return {
     id: r.id,
     seq: r.seq,
@@ -85,7 +119,7 @@ function map(r: any): TransferSummary {
     transportCost: Number(r.transport_cost),
     policyVersion: r.policy_version,
     proposedBy: { id: r.p_id, email: r.p_email },
-    decidedBy: r.dec_id ? { id: r.dec_id, email: r.dec_email } : null,
+    decidedBy: r.dec_id ? { id: r.dec_id, email: r.dec_email ?? "" } : null,
     decidedAt: r.decided_at,
     decisionNote: r.decision_note,
     dispatchedAt: r.dispatched_at,
@@ -102,7 +136,7 @@ export async function listTransfers(
   workspace: string,
   opts: { limit?: number } = {},
 ): Promise<TransferSummary[]> {
-  const { rows } = await pool.query(
+  const { rows } = await pool.query<TransferRow>(
     `${SELECT} WHERE o.workspace = $1 GROUP BY o.id, m.id, d.id, r.id, pu.id, du.id
       ORDER BY CASE WHEN o.status IN ('pending_approval','reserved','dispatched','in_transit','delivered') THEN 0 ELSE 1 END, o.seq DESC
       LIMIT $2`,
@@ -113,7 +147,7 @@ export async function listTransfers(
 
 export async function getTransfer(pool: Pool, workspace: string, id: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const { rows } = await pool.query(
+  const { rows } = await pool.query<TransferRow>(
     `${SELECT} WHERE o.workspace = $1 AND o.id = $2 GROUP BY o.id, m.id, d.id, r.id, pu.id, du.id`,
     [workspace, id],
   );

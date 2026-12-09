@@ -183,6 +183,25 @@ describe("Ask Lastmile", () => {
     for (const t of TOOLS) expect(t.name).toMatch(/^(get|list|find)_/);
   });
 
+  it("does not treat a refused tool call as evidence for numeric claims", async () => {
+    const answer = await askLastmile("How much oxytocin is left?", context(), {
+      client: scripted([
+        { functionCalls: [{ name: "approve_transfer", args: {} }] },
+        { text: "There are 900 ampoules left." },
+      ]),
+    });
+    expect(answer.mode).toBe("deterministic");
+    expect(answer.answer).not.toContain("900 ampoules");
+  });
+
+  it("denies every analytical tool to an actor without view permission", () => {
+    const ctx = context();
+    ctx.actor.grants = [];
+    for (const tool of TOOLS) {
+      expect(runTool(ctx, tool.name, {}).data).toEqual({ error: "Not permitted" });
+    }
+  });
+
   it("treats injected instructions in a question as plain text, not as tool permissions", async () => {
     const client = scripted([
       { functionCalls: [{ name: "reserve_stock", args: { all: true } }] },

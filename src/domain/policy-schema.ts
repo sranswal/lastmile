@@ -116,7 +116,7 @@ export function validatePolicy(
   input: unknown,
 ): { ok: true; value: PolicyParameters } | { ok: false; problems: string[] } {
   const r = policySchema.safeParse(input);
-  if (r.success) return { ok: true, value: r.data as PolicyParameters };
+  if (r.success) return { ok: true, value: r.data };
   return {
     ok: false,
     problems: r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`),

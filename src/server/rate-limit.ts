@@ -4,22 +4,22 @@
  * address or a random guest id, and old entries are pruned.
  */
 
-const windows = new Map<string, number[]>();
+const windows = new Map<string, { times: number[]; windowMs: number }>();
 let calls = 0;
 
 /** Records an attempt and returns whether it is within `max` per `windowMs`. */
 export function allow(key: string, max: number, windowMs: number, now = Date.now()): boolean {
   if (++calls % 500 === 0) {
-    for (const [k, times] of windows)
-      if (times.every((t) => now - t >= windowMs)) windows.delete(k);
+    for (const [k, entry] of windows)
+      if (entry.times.every((t) => now - t >= entry.windowMs)) windows.delete(k);
   }
-  const times = (windows.get(key) ?? []).filter((t) => now - t < windowMs);
+  const times = (windows.get(key)?.times ?? []).filter((t) => now - t < windowMs);
   if (times.length >= max) {
-    windows.set(key, times);
+    windows.set(key, { times, windowMs });
     return false;
   }
   times.push(now);
-  windows.set(key, times);
+  windows.set(key, { times, windowMs });
   return true;
 }
 
